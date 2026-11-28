@@ -25,6 +25,7 @@ import { lastActivityAt } from "./types";
 import { badInput, forbidden, notFound, objectId, parse } from "./errors";
 import {
   isOrgMember,
+  requireBoardAccess,
   orgOfBoard,
   requireOrgMember,
   requireOrgOwner,
@@ -146,8 +147,89 @@ export function defineWorkspaceSchema({
   UserRef,
   StartPageEnum,
   ActivityDayRef,
+  FavoritePayloadRef,
   CreateProjectPayloadRef,
 }: SchemaParts) {
+  // ---- Favorites ----
+  const isFavorite = async (
+    ctx: Context,
+    field: "favoriteBoardIds" | "favoriteOrgIds",
+    id: Types.ObjectId,
+  ) => {
+    if (!ctx.userId) return false;
+    const me = await ctx.loaders.userById.load(ctx.userId);
+    return (me?.[field] ?? []).some((f) => f.equals(id));
+  };
+  builder.objectFields(BoardRef, (t) => ({
+    viewerFavorite: t.boolean({
+      description: "Whether the viewer starred this board.",
+      resolve: (b, _args, ctx) => isFavorite(ctx, "favoriteBoardIds", b._id),
+    }),
+  }));
+  builder.objectFields(WorkspaceRef, (t) => ({
+    viewerFavorite: t.boolean({
+      description: "Whether the viewer starred this workspace.",
+      resolve: (o, _args, ctx) => isFavorite(ctx, "favoriteOrgIds", o._id),
+    }),
+  }));
+  builder.objectFields(UserRef, (t) => ({
+    favoriteBoards: t.field({
+      type: [BoardRef],
+      nullable: true,
+      description:
+        "Boards the viewer starred, in the order starred, leaving out ones they can no longer " +
+        "open. Only for the viewer; null for others.",
+      resolve: async (u, _args, ctx) => {
+        if (u._id.toString() !== ctx.userId) return null;
+        const open = new Map(
+          (await boardsViewerCanOpen(ctx.userId)).map((b) => [b._id.toString(), b]),
+        );
+        return (u.favoriteBoardIds ?? []).flatMap((id) => open.get(id.toString()) ?? []);
+      },
+    }),
+    favoriteWorkspaces: t.field({
+      type: [WorkspaceRef],
+      nullable: true,
+      description:
+        "Workspaces the viewer starred, in the order starred, leaving out ones they've left. " +
+        "Only for the viewer; null for others.",
+      resolve: async (u, _args, ctx) => {
+        if (u._id.toString() !== ctx.userId) return null;
+        const mine = new Map(
+          (await OrganizationModel.find({ memberIds: u._id }).lean<OrganizationDoc[]>()).map(
+            (o) => [o._id.toString(), o],
+          ),
+        );
+        return (u.favoriteOrgIds ?? []).flatMap((id) => mine.get(id.toString()) ?? []);
+      },
+    }),
+  }));
+  builder.objectType(FavoritePayloadRef, {
+    description: "The starred or unstarred item, and the viewer with their updated favorites.",
+    fields: (t) => ({
+      me: t.field({ type: UserRef, resolve: (p) => p.me }),
+      board: t.field({ type: BoardRef, nullable: true, resolve: (p) => p.board }),
+      workspace: t.field({ type: WorkspaceRef, nullable: true, resolve: (p) => p.workspace }),
+    }),
+  });
+
+  /** Star or unstar `id` in the viewer's `field` list; returns their fresh user doc. */
+  async function setFavorite(
+    ctx: Context,
+    field: "favoriteBoardIds" | "favoriteOrgIds",
+    id: Types.ObjectId,
+    favorite: boolean,
+  ): Promise<UserDoc> {
+    const userId = requireUserId(ctx);
+    const user = (await UserModel.findByIdAndUpdate(
+      userId,
+      favorite ? { $addToSet: { [field]: id } } : { $pull: { [field]: id } },
+      { returnDocument: "after" },
+    ).lean<UserDoc>())!;
+    ctx.loaders.userById.clear(userId).prime(userId, user);
+    return user;
+  }
+
   builder.objectType(ActivityDayRef, {
     description: "How many things someone did on one day.",
     fields: (t) => ({
@@ -268,6 +350,32 @@ export function defineWorkspaceSchema({
   }));
 
   builder.mutationFields((t) => ({
+    setBoardFavorite: t.field({
+      type: FavoritePayloadRef,
+      description: "Star (favorite: true) or unstar a board you can open.",
+      args: {
+        boardId: t.arg.id({ required: true }),
+        favorite: t.arg.boolean({ required: true }),
+      },
+      resolve: async (_root, args, ctx) => {
+        const board = await requireBoardAccess(ctx, args.boardId);
+        const me = await setFavorite(ctx, "favoriteBoardIds", board._id, args.favorite);
+        return { me, board, workspace: null };
+      },
+    }),
+    setWorkspaceFavorite: t.field({
+      type: FavoritePayloadRef,
+      description: "Star (favorite: true) or unstar a workspace you belong to.",
+      args: {
+        workspaceId: t.arg.id({ required: true }),
+        favorite: t.arg.boolean({ required: true }),
+      },
+      resolve: async (_root, args, ctx) => {
+        const org = await requireOrgMember(ctx, args.workspaceId);
+        const me = await setFavorite(ctx, "favoriteOrgIds", org._id, args.favorite);
+        return { me, board: null, workspace: org };
+      },
+    }),
     setStartPage: t.field({
       type: UserRef,
       description: "Choose where you land after signing in.",

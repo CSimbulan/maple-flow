@@ -16,6 +16,12 @@ function makeCache() {
         },
       },
       List: { fields: { cards: { merge: false } } },
+      User: {
+        fields: {
+          favoriteBoards: { merge: false },
+          favoriteWorkspaces: { merge: false },
+        },
+      },
       Workspace: {
         fields: {
           members: { merge: false },

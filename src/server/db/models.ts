@@ -12,6 +12,9 @@ export interface UserDoc extends Timestamps {
   image: string | null;
   /** Where they land after signing in. Missing until they choose: DEFAULT_START_PAGE. */
   startPage?: StartPage;
+  /** Starred boards and workspaces, in the order starred. May include ones they've lost. */
+  favoriteBoardIds: Types.ObjectId[];
+  favoriteOrgIds: Types.ObjectId[];
 }
 
 export interface OrganizationDoc extends Timestamps {
@@ -151,6 +154,8 @@ const userSchema = new Schema<UserDoc>(
     name: { type: String, default: null },
     image: { type: String, default: null },
     startPage: { type: String, enum: START_PAGES },
+    favoriteBoardIds: { type: [ObjectId], ref: "Board", default: [] },
+    favoriteOrgIds: { type: [ObjectId], ref: "Organization", default: [] },
   },
   { timestamps: true },
 );

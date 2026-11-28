@@ -1648,3 +1648,102 @@ describe("home page at a glance", () => {
     expect(await errorCode(run(ann, ACTIVITY, { tz: "Mars/Olympus" }))).toBe("BAD_USER_INPUT");
   });
 });
+
+describe("favorites", () => {
+  const STAR_BOARD = `mutation ($b: ID!, $f: Boolean!) {
+    setBoardFavorite(boardId: $b, favorite: $f) {
+      board { title viewerFavorite }
+      me { favoriteBoards { title } favoriteWorkspaces { name } }
+    }
+  }`;
+  const STAR_ORG = `mutation ($o: ID!, $f: Boolean!) {
+    setWorkspaceFavorite(workspaceId: $o, favorite: $f) {
+      workspace { name viewerFavorite }
+      me { favoriteWorkspaces { name } }
+    }
+  }`;
+  const MINE = `{ me { favoriteBoards { title } favoriteWorkspaces { name } } }`;
+  const titledBoard = async (title: string, userId = ann) =>
+    (
+      await run(
+        userId,
+        `mutation ($p: ID!, $t: String!) { createBoard(projectId: $p, title: $t) { id } }`,
+        { p: await projectOf(userId), t: title },
+      )
+    ).createBoard.id as string;
+
+  it("stars and unstars boards, keeping the order they were starred", async () => {
+    const launch = await titledBoard("Launch");
+    const website = await titledBoard("Website");
+    await run(ann, STAR_BOARD, { b: website, f: true });
+    const starred = await run(ann, STAR_BOARD, { b: launch, f: true });
+    expect(starred.setBoardFavorite.board).toEqual({ title: "Launch", viewerFavorite: true });
+    expect(starred.setBoardFavorite.me.favoriteBoards).toEqual([
+      { title: "Website" },
+      { title: "Launch" },
+    ]);
+    // Starring again changes nothing.
+    await run(ann, STAR_BOARD, { b: launch, f: true });
+    expect((await run(ann, MINE)).me.favoriteBoards).toHaveLength(2);
+
+    const unstarred = await run(ann, STAR_BOARD, { b: website, f: false });
+    expect(unstarred.setBoardFavorite.board.viewerFavorite).toBe(false);
+    expect(unstarred.setBoardFavorite.me.favoriteBoards).toEqual([{ title: "Launch" }]);
+  });
+
+  it("stars and unstars workspaces", async () => {
+    const org = await orgOf(ann);
+    const on = await run(ann, STAR_ORG, { o: org, f: true });
+    expect(on.setWorkspaceFavorite.workspace).toEqual({ name: "Personal", viewerFavorite: true });
+    expect(on.setWorkspaceFavorite.me.favoriteWorkspaces).toEqual([{ name: "Personal" }]);
+    const off = await run(ann, STAR_ORG, { o: org, f: false });
+    expect(off.setWorkspaceFavorite.me.favoriteWorkspaces).toEqual([]);
+  });
+
+  it("only lets people star what they can open, and drops what they lose", async () => {
+    const org = await orgOf(ann);
+    const board = await titledBoard("Launch");
+    await projectOf(bob);
+    expect(await errorCode(run(bob, STAR_BOARD, { b: board, f: true }))).toBe("NOT_FOUND");
+    expect(await errorCode(run(bob, STAR_ORG, { o: org, f: true }))).toBe("NOT_FOUND");
+
+    await run(
+      ann,
+      `mutation ($o: ID!) { addWorkspaceMember(workspaceId: $o, email: "bob@example.com") { id } }`,
+      { o: org },
+    );
+    await run(bob, STAR_BOARD, { b: board, f: true });
+    await run(bob, STAR_ORG, { o: org, f: true });
+    expect((await run(bob, MINE)).me).toEqual({
+      favoriteBoards: [{ title: "Launch" }],
+      favoriteWorkspaces: [{ name: "Personal" }],
+    });
+
+    // Removed from the workspace: its board and the workspace drop out of Bob's favorites.
+    await run(
+      ann,
+      `mutation ($o: ID!, $u: ID!) { removeWorkspaceMember(workspaceId: $o, userId: $u) { id } }`,
+      { o: org, u: bob },
+    );
+    expect((await run(bob, MINE)).me).toEqual({ favoriteBoards: [], favoriteWorkspaces: [] });
+  });
+
+  it("keeps someone's favorites to themselves", async () => {
+    const org = await orgOf(ann);
+    await run(
+      ann,
+      `mutation ($o: ID!) { addWorkspaceMember(workspaceId: $o, email: "bob@example.com") { id } }`,
+      { o: org },
+    );
+    const members = (
+      await run(
+        bob,
+        `query ($o: ID!) { workspace(id: $o) { members { email favoriteBoards { id } } } }`,
+        {
+          o: org,
+        },
+      )
+    ).workspace.members as { email: string; favoriteBoards: unknown }[];
+    expect(members.find((m) => m.email === "ann@example.com")!.favoriteBoards).toBeNull();
+  });
+});

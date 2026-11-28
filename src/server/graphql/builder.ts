@@ -62,6 +62,11 @@ export function createBuilder() {
       description: "What happened to a card in a CardActivity entry.",
       values: ACTIVITY_KINDS,
     }),
+    FavoritePayloadRef: builder.objectRef<{
+      me: UserDoc;
+      board: BoardDoc | null;
+      workspace: OrganizationDoc | null;
+    }>("FavoritePayload"),
     ActivityDayRef: builder.objectRef<{ date: string; count: number }>("ActivityDay"),
     MoveCardsPayloadRef: builder.objectRef<{ fromList: ListDoc; toList: ListDoc; moved: number }>(
       "MoveCardsPayload",

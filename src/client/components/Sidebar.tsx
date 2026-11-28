@@ -5,6 +5,7 @@ import AddIcon from "@mui/icons-material/Add";
 import DashboardOutlinedIcon from "@mui/icons-material/DashboardOutlined";
 import FolderOutlinedIcon from "@mui/icons-material/FolderOutlined";
 import HomeOutlinedIcon from "@mui/icons-material/HomeOutlined";
+import WorkspacesOutlinedIcon from "@mui/icons-material/WorkspacesOutlined";
 import PeopleOutlineIcon from "@mui/icons-material/PeopleOutlined";
 import Box from "@mui/material/Box";
 import IconButton from "@mui/material/IconButton";
@@ -21,7 +22,12 @@ import { useState } from "react";
 import { HOME_PATH } from "@/lib/start-page";
 import { useCurrentOrg } from "../current-org";
 import { errorMessage, useNotify } from "../notify";
-import { CreateProjectMutation, WorkspaceQuery, SharedBoardsQuery } from "../operations";
+import {
+  CreateProjectMutation,
+  FavoritesQuery,
+  SharedBoardsQuery,
+  WorkspaceQuery,
+} from "../operations";
 import { NameDialog } from "./NameDialog";
 
 /** The current organization's projects and settings, plus boards shared with the viewer. */
@@ -35,6 +41,9 @@ export function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
     skip: !orgId,
   });
   const { data: shared } = useQuery(SharedBoardsQuery);
+  const { data: favorites } = useQuery(FavoritesQuery);
+  const favoriteWorkspaces = favorites?.me?.favoriteWorkspaces ?? [];
+  const favoriteBoards = favorites?.me?.favoriteBoards ?? [];
   const [creating, setCreating] = useState(false);
   const [createProject] = useMutation(CreateProjectMutation);
 
@@ -56,6 +65,27 @@ export function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
           </ListItemIcon>
           <ListItemText primary="Home" />
         </ListItemButton>
+        {(favoriteWorkspaces.length > 0 || favoriteBoards.length > 0) && (
+          <>
+            <ListSubheader sx={{ mt: 1 }}>Favorites</ListSubheader>
+            {favoriteWorkspaces.map((w) => (
+              <ListItemButton key={w.id} {...item(`/w/${w.id}`, true)}>
+                <ListItemIcon>
+                  <WorkspacesOutlinedIcon fontSize="small" />
+                </ListItemIcon>
+                <ListItemText primary={w.name} slotProps={{ primary: { noWrap: true } }} />
+              </ListItemButton>
+            ))}
+            {favoriteBoards.map((b) => (
+              <ListItemButton key={b.id} {...item(`/b/${b.id}`)}>
+                <ListItemIcon>
+                  <Box sx={{ width: 16, height: 16, borderRadius: 0.5, bgcolor: b.background }} />
+                </ListItemIcon>
+                <ListItemText primary={b.title} slotProps={{ primary: { noWrap: true } }} />
+              </ListItemButton>
+            ))}
+          </>
+        )}
         {orgId && !org && loading && (
           <Box sx={{ px: 2, py: 1 }}>
             <Skeleton width="70%" />

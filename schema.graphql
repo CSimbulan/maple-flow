@@ -57,6 +57,9 @@ type Board {
 
   """Whether the viewer can delete the board and remove guests."""
   viewerCanManage: Boolean!
+
+  """Whether the viewer starred this board."""
+  viewerFavorite: Boolean!
 }
 
 type Card {
@@ -161,6 +164,15 @@ type DeleteCardPayload {
 type DeleteListPayload {
   board: Board!
   deletedId: ID!
+}
+
+"""
+The starred or unstarred item, and the viewer with their updated favorites.
+"""
+type FavoritePayload {
+  board: Board
+  me: User!
+  workspace: Workspace
 }
 
 type List {
@@ -271,8 +283,14 @@ type Mutation {
   """
   restoreList(id: ID!): RestoreListPayload!
 
+  """Star (favorite: true) or unstar a board you can open."""
+  setBoardFavorite(boardId: ID!, favorite: Boolean!): FavoritePayload!
+
   """Choose where you land after signing in."""
   setStartPage(page: StartPage!): User!
+
+  """Star (favorite: true) or unstar a workspace you belong to."""
+  setWorkspaceFavorite(favorite: Boolean!, workspaceId: ID!): FavoritePayload!
 
   """
   Reorder a list's active cards once, for everyone. Cards can still be dragged afterwards. Not recorded in the cards' activity, like other reordering.
@@ -364,6 +382,16 @@ type Tag {
 
 type User {
   email: String!
+
+  """
+  Boards the viewer starred, in the order starred, leaving out ones they can no longer open. Only for the viewer; null for others.
+  """
+  favoriteBoards: [Board!]
+
+  """
+  Workspaces the viewer starred, in the order starred, leaving out ones they've left. Only for the viewer; null for others.
+  """
+  favoriteWorkspaces: [Workspace!]
   id: ID!
   image: String
   name: String
@@ -384,6 +412,9 @@ type Workspace {
   name: String!
   owner: User!
   projects: [Project!]!
+
+  """Whether the viewer starred this workspace."""
+  viewerFavorite: Boolean!
   viewerIsOwner: Boolean!
 }
 

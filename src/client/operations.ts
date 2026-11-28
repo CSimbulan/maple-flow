@@ -53,6 +53,7 @@ export const BoardTileFields = graphql(`
     title
     background
     updatedAt
+    viewerFavorite
   }
 `);
 
@@ -64,6 +65,7 @@ export const BoardDetailQuery = graphql(`
       background
       createdAt
       viewerCanManage
+      viewerFavorite
       project {
         id
         name
@@ -486,6 +488,7 @@ export const WorkspaceSummaryFields = graphql(`
     id
     name
     viewerIsOwner
+    viewerFavorite
   }
 `);
 
@@ -759,6 +762,56 @@ export const SetStartPageMutation = graphql(`
   }
 `);
 
+// ---- Favorites ----
+
+export const FavoritesFields = graphql(`
+  fragment FavoritesFields on User {
+    id
+    favoriteBoards {
+      ...BoardTileFields
+    }
+    favoriteWorkspaces {
+      ...WorkspaceSummaryFields
+    }
+  }
+`);
+
+export const FavoritesQuery = graphql(`
+  query Favorites {
+    me {
+      ...FavoritesFields
+    }
+  }
+`);
+
+export const SetBoardFavoriteMutation = graphql(`
+  mutation SetBoardFavorite($boardId: ID!, $favorite: Boolean!) {
+    setBoardFavorite(boardId: $boardId, favorite: $favorite) {
+      board {
+        id
+        viewerFavorite
+      }
+      me {
+        ...FavoritesFields
+      }
+    }
+  }
+`);
+
+export const SetWorkspaceFavoriteMutation = graphql(`
+  mutation SetWorkspaceFavorite($workspaceId: ID!, $favorite: Boolean!) {
+    setWorkspaceFavorite(workspaceId: $workspaceId, favorite: $favorite) {
+      workspace {
+        id
+        viewerFavorite
+      }
+      me {
+        ...FavoritesFields
+      }
+    }
+  }
+`);
+
 // ---- Home ----
 
 export const HomeQuery = graphql(`
@@ -772,6 +825,7 @@ export const HomeQuery = graphql(`
       id
       name
       email
+      ...FavoritesFields
     }
     workspaces {
       ...WorkspaceSummaryFields

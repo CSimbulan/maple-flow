@@ -4,6 +4,8 @@ import { useMutation } from "@apollo/client/react";
 import ArchiveOutlinedIcon from "@mui/icons-material/ArchiveOutlined";
 import LocalOfferOutlinedIcon from "@mui/icons-material/LocalOfferOutlined";
 import MoreHorizIcon from "@mui/icons-material/MoreHoriz";
+import StarIcon from "@mui/icons-material/Star";
+import StarBorderIcon from "@mui/icons-material/StarBorder";
 import PersonAddIcon from "@mui/icons-material/PersonAdd";
 import AvatarGroup from "@mui/material/AvatarGroup";
 import Box from "@mui/material/Box";
@@ -26,6 +28,8 @@ import { errorMessage, useNotify } from "../notify";
 import { DeleteBoardMutation, UpdateBoardMutation } from "../operations";
 import { BAR_AVATAR_SIZE } from "./AppFrame";
 import { ArchiveDialog } from "./ArchiveDialog";
+import { FavoriteButton, STARRED_SX } from "./FavoriteButton";
+import { favoriteLabel, useToggleBoardFavorite } from "../favorites";
 import { UserAvatar } from "./UserAvatar";
 import { ColorSwatches } from "./ColorSwatches";
 import { ConfirmDelete } from "./ConfirmDelete";
@@ -43,6 +47,7 @@ export function BoardHeader({ board }: { board: Board }) {
   const notify = useNotify();
   const router = useRouter();
   const [menuAnchor, setMenuAnchor] = useState<HTMLElement | null>(null);
+  const toggleFavorite = useToggleBoardFavorite();
   const [shareOpen, setShareOpen] = useState(false);
   const [archivedOpen, setArchivedOpen] = useState(false);
   const [tagsOpen, setTagsOpen] = useState(false);
@@ -115,14 +120,22 @@ export function BoardHeader({ board }: { board: Board }) {
             </Box>
           </Typography>
         )}
-        <Box sx={{ maxWidth: 480 }}>
-          <EditableTitle
-            value={board.title}
-            ariaLabel="Board title"
-            variant="h6"
-            color="#fff"
-            noWrap
-            onSave={(title) => update({ title })}
+        <Box sx={{ display: "flex", alignItems: "center", gap: 0.5, maxWidth: 520 }}>
+          <Box sx={{ minWidth: 0 }}>
+            <EditableTitle
+              value={board.title}
+              ariaLabel="Board title"
+              variant="h6"
+              color="#fff"
+              noWrap
+              onSave={(title) => update({ title })}
+            />
+          </Box>
+          <FavoriteButton
+            favorite={board.viewerFavorite}
+            name={board.title}
+            onToggle={() => toggleFavorite(board)}
+            sx={{ color: "#fff", fontSize: 22, flexShrink: 0 }}
           />
         </Box>
       </Box>
@@ -181,6 +194,21 @@ export function BoardHeader({ board }: { board: Board }) {
       </IconButton>
 
       <Menu anchorEl={menuAnchor} open={!!menuAnchor} onClose={() => setMenuAnchor(null)}>
+        <MenuItem
+          onClick={() => {
+            setMenuAnchor(null);
+            toggleFavorite(board);
+          }}
+        >
+          <ListItemIcon>
+            {board.viewerFavorite ? (
+              <StarIcon fontSize="small" sx={STARRED_SX} />
+            ) : (
+              <StarBorderIcon fontSize="small" />
+            )}
+          </ListItemIcon>
+          {favoriteLabel(board.viewerFavorite)}
+        </MenuItem>
         <MenuItem
           onClick={() => {
             setMenuAnchor(null);

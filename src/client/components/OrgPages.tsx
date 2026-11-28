@@ -30,6 +30,8 @@ import {
 import { AddTile, BoardTiles, TileGrid, tileSx } from "./BoardTiles";
 import { ConfirmDelete } from "./ConfirmDelete";
 import { EditableTitle } from "./EditableTitle";
+import { FavoriteButton } from "./FavoriteButton";
+import { useToggleWorkspaceFavorite } from "../favorites";
 import { NameDialog } from "./NameDialog";
 import { PageLoading } from "./PageLoading";
 import { formatDate } from "@/lib/format-date";
@@ -67,6 +69,7 @@ export function OrgOverview({ orgId }: { orgId: string }) {
   const notify = useNotify();
   const { data, loading, error } = useQuery(WorkspaceQuery, { variables: { id: orgId } });
   const [creating, setCreating] = useState(false);
+  const toggleFavorite = useToggleWorkspaceFavorite();
   const [createProject] = useMutation(CreateProjectMutation);
 
   if (error)
@@ -81,9 +84,17 @@ export function OrgOverview({ orgId }: { orgId: string }) {
 
   return (
     <PageContainer>
-      <Typography variant="h5" component="h1" sx={{ fontWeight: 700 }}>
-        {org.name}
-      </Typography>
+      <Stack direction="row" spacing={0.5} sx={{ alignItems: "center" }}>
+        <Typography variant="h5" component="h1" sx={{ fontWeight: 700 }}>
+          {org.name}
+        </Typography>
+        <FavoriteButton
+          favorite={org.viewerFavorite}
+          name={org.name}
+          onToggle={() => toggleFavorite(org)}
+          sx={{ color: "text.secondary", fontSize: 22 }}
+        />
+      </Stack>
       <Typography color="text.secondary" sx={{ mb: 3 }}>
         {plural(org.members.length, "member")} · Created {formatDate(org.createdAt)} ·{" "}
         <Link href={`/w/${org.id}/settings`} style={{ color: "inherit" }}>
