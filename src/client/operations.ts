@@ -528,8 +528,28 @@ export const WorkspaceQuery = graphql(`
   }
 `);
 
+/** A card as a row in a card list (home's Assigned to Me, a project's Due Soon). */
+export const CardRowFields = graphql(`
+  fragment CardRowFields on Card {
+    ...CardFields
+    createdAt
+    list {
+      id
+      title
+    }
+    board {
+      id
+      title
+      background
+    }
+  }
+`);
+
 export const ProjectQuery = graphql(`
-  query Project($id: ID!) {
+  query Project($id: ID!, $timeZone: String!) {
+    me {
+      id
+    }
     project(id: $id) {
       id
       name
@@ -539,6 +559,44 @@ export const ProjectQuery = graphql(`
       }
       boards {
         ...BoardTileFields
+        createdAt
+        lastActivityAt
+        openCardCount
+      }
+      openCardCount
+      dueCards {
+        ...CardRowFields
+      }
+      activity(timeZone: $timeZone) {
+        date
+        count
+      }
+      priorityCounts {
+        priority
+        count
+      }
+      topContributors {
+        count
+        user {
+          ...UserFields
+        }
+      }
+      recentActivity {
+        at
+        card {
+          id
+          title
+          board {
+            id
+            title
+          }
+        }
+        activity {
+          ...ActivityFields
+        }
+        comment {
+          ...CommentFields
+        }
       }
     }
   }
@@ -849,17 +907,7 @@ export const HomeQuery = graphql(`
       }
     }
     assignedCards {
-      ...CardFields
-      createdAt
-      list {
-        id
-        title
-      }
-      board {
-        id
-        title
-        background
-      }
+      ...CardRowFields
     }
     sharedBoards {
       ...BoardTileFields

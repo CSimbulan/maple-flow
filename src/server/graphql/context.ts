@@ -96,6 +96,20 @@ export function createLoaders() {
       const map = new Map(rows.map((r) => [r._id.toString(), r.last]));
       return keys.map((k) => map.get(k) ?? null);
     }),
+    /** How many open cards (not archived, in a list that isn't archived) each board has. */
+    openCardCountByBoard: new DataLoader<string, number>(async (keys) => {
+      const listIds = (
+        await ListModel.find({ boardId: { $in: ids(keys) }, archived: false })
+          .select({ _id: 1 })
+          .lean<Pick<ListDoc, "_id">[]>()
+      ).map((l) => l._id);
+      const rows = await CardModel.aggregate<{ _id: Types.ObjectId; count: number }>([
+        { $match: { listId: { $in: listIds }, archived: false } },
+        { $group: { _id: "$boardId", count: { $sum: 1 } } },
+      ]);
+      const map = new Map(rows.map((r) => [r._id.toString(), r.count]));
+      return keys.map((k) => map.get(k) ?? 0);
+    }),
     cardsByList: new DataLoader<string, CardDoc[]>(async (keys) =>
       groupBy(
         keys,

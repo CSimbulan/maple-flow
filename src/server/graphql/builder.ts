@@ -12,7 +12,7 @@ import {
   type UserDoc,
 } from "../db/models";
 import { CARD_SORTS } from "../../lib/card-sort";
-import { PRIORITIES } from "../../lib/priority";
+import { PRIORITIES, type Priority } from "../../lib/priority";
 import { START_PAGES } from "../../lib/start-page";
 import type { Context } from "./context";
 
@@ -68,6 +68,16 @@ export function createBuilder() {
       workspace: OrganizationDoc | null;
     }>("FavoritePayload"),
     ActivityDayRef: builder.objectRef<{ date: string; count: number }>("ActivityDay"),
+    PriorityCountRef: builder.objectRef<{ priority: Priority | null; count: number }>(
+      "PriorityCount",
+    ),
+    ContributorRef: builder.objectRef<{ user: UserDoc; count: number }>("Contributor"),
+    ProjectFeedItemRef: builder.objectRef<{
+      at: Date;
+      card: CardDoc;
+      activity: ActivityDoc[] | null;
+      comment: CommentDoc | null;
+    }>("ProjectFeedItem"),
     MoveCardsPayloadRef: builder.objectRef<{ fromList: ListDoc; toList: ListDoc; moved: number }>(
       "MoveCardsPayload",
     ),

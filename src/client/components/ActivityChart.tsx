@@ -10,7 +10,7 @@ type Day = { date: string; count: number };
 const CHART_HEIGHT = 96;
 
 /** Hidden on screen but read by screen readers. */
-const visuallyHidden = {
+export const visuallyHidden = {
   position: "absolute",
   // Strings: in sx a bare 1 means 100%, not 1px.
   width: "1px",
@@ -37,7 +37,14 @@ const plural = (n: number) => `${n} ${n === 1 ? "action" : "actions"}`;
  * today's is full brand red, earlier days lighter. Each day's whole column is the hover target
  * for its tooltip; a hidden table carries the numbers for screen readers.
  */
-export function ActivityChart({ days }: { days: Day[] }) {
+export function ActivityChart({
+  days,
+  label = "Your activity",
+}: {
+  days: Day[];
+  /** What the bars count, for screen readers ("Your activity"). */
+  label?: string;
+}) {
   const total = days.reduce((n, d) => n + d.count, 0);
   const max = Math.max(1, ...days.map((d) => d.count));
   const range = `the last ${days.length} days`;
@@ -49,7 +56,7 @@ export function ActivityChart({ days }: { days: Day[] }) {
       </Typography>
       <Box
         role="img"
-        aria-label={`Your activity, ${range}: ${plural(total)}`}
+        aria-label={`${label}, ${range}: ${plural(total)}`}
         sx={{
           display: "grid",
           gridTemplateColumns: `repeat(${days.length}, minmax(0, 1fr))`,
@@ -118,7 +125,7 @@ export function ActivityChart({ days }: { days: Day[] }) {
         ))}
       </Box>
       <Box component="table" sx={visuallyHidden}>
-        <caption>Your activity by day</caption>
+        <caption>{label} by day</caption>
         <thead>
           <tr>
             <th scope="col">Day</th>

@@ -47,6 +47,11 @@ type Board {
 
   """Everyone who can open the board: workspace members plus guests."""
   members: [User!]!
+
+  """
+  Cards on the board that aren't archived and aren't in an archived list.
+  """
+  openCardCount: Int!
   owner: User!
   project: Project
 
@@ -148,6 +153,12 @@ type Comment {
 
   """Whether the viewer wrote it, and so can edit and delete it."""
   viewerIsAuthor: Boolean!
+}
+
+"""Someone and how many things they did."""
+type Contributor {
+  count: Int!
+  user: User!
 }
 
 type CreateProjectPayload {
@@ -314,13 +325,57 @@ enum Priority {
   MEDIUM
 }
 
+"""How many open cards have one priority (or none)."""
+type PriorityCount {
+  count: Int!
+  priority: Priority
+}
+
 type Project {
+  """
+  How many things everyone did (card activity and comments) on the project's boards on each of the last `days` days in `timeZone`, oldest first, including days with none.
+  """
+  activity(days: Int = 14, timeZone: String!): [ActivityDay!]!
+
   """The project's boards, most recently updated first."""
   boards: [Board!]!
   createdAt: String!
+
+  """
+  Open cards with a due date on the project's boards: due soonest first, then highest priority. At most `limit` (up to 200).
+  """
+  dueCards(limit: Int = 100): [Card!]!
   id: ID!
   name: String!
+
+  """
+  Cards on the project's boards that aren't archived or in archived lists.
+  """
+  openCardCount: Int!
+
+  """Open cards per priority, most urgent first, then cards with none."""
+  priorityCounts: [PriorityCount!]!
+
+  """
+  The latest things that happened on the project's boards, newest first: each save's activity entries as one item, and each comment. At most `limit` (up to 50).
+  """
+  recentActivity(limit: Int = 15): [ProjectFeedItem!]!
+
+  """
+  Who did the most (card activity and comments) on the project's boards in the last `days` days, most first. One save counts as one action.
+  """
+  topContributors(days: Int = 14, limit: Int = 5): [Contributor!]!
   workspace: Workspace!
+}
+
+"""
+One thing that happened on a card: a save's activity entries, or a comment (exactly one of `activity` and `comment` is set).
+"""
+type ProjectFeedItem {
+  activity: [CardActivity!]
+  at: String!
+  card: Card!
+  comment: Comment
 }
 
 type Query {

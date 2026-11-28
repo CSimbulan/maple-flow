@@ -1747,3 +1747,109 @@ describe("favorites", () => {
     expect(members.find((m) => m.email === "ann@example.com")!.favoriteBoards).toBeNull();
   });
 });
+
+describe("project dashboard", () => {
+  const DASHBOARD = `query ($p: ID!) {
+    project(id: $p) {
+      openCardCount
+      dueCards { title dueDate }
+      priorityCounts { priority count }
+      boards { title openCardCount }
+      activity(timeZone: "UTC") { date count }
+      topContributors { count user { name } }
+      recentActivity {
+        card { title }
+        activity { kind }
+        comment { text }
+      }
+    }
+  }`;
+  const UPDATE = `mutation ($id: ID!, $due: String, $p: Priority, $t: String) {
+    updateCard(id: $id, dueDate: $due, priority: $p, title: $t) { id }
+  }`;
+
+  it("counts open cards, due cards and priorities on the project's boards only", async () => {
+    const project = await projectOf(ann);
+    const board = await newBoard(ann, project);
+    const [todo, doing, done] = board.lists;
+    await addCards(ann, todo.id, ["Due later", "Plain", "Archived"]);
+    await addCards(ann, doing.id, ["Due soon"]);
+    await addCards(ann, done.id, ["In archived list"]);
+    await run(ann, UPDATE, { id: await cardId(board.id, "Due later"), due: "2030-05-02" });
+    await run(ann, UPDATE, {
+      id: await cardId(board.id, "Due soon"),
+      due: "2030-05-01",
+      p: "HIGH",
+    });
+    await run(ann, UPDATE, { id: await cardId(board.id, "In archived list"), due: "2030-01-01" });
+    await run(ann, `mutation ($id: ID!) { archiveCard(id: $id) { id } }`, {
+      id: await cardId(board.id, "Archived"),
+    });
+    await run(ann, `mutation ($id: ID!) { archiveList(id: $id) { id } }`, { id: done.id });
+
+    // A board in another project doesn't count.
+    const other = (
+      await run(
+        ann,
+        `mutation ($o: ID!) { createProject(workspaceId: $o, name: "Other") { project { id } } }`,
+        { o: await orgOf(ann) },
+      )
+    ).createProject.project.id;
+    const elsewhere = await newBoard(ann, other);
+    await addCards(ann, elsewhere.lists[0].id, ["Elsewhere"]);
+
+    const { project: p } = await run(ann, DASHBOARD, { p: project });
+    expect(p.openCardCount).toBe(3);
+    expect(p.dueCards.map((c: { title: string }) => c.title)).toEqual(["Due soon", "Due later"]);
+    expect(p.priorityCounts).toEqual([
+      { priority: "HIGHEST", count: 0 },
+      { priority: "HIGH", count: 1 },
+      { priority: "MEDIUM", count: 0 },
+      { priority: "LOW", count: 0 },
+      { priority: "LOWEST", count: 0 },
+      { priority: null, count: 2 },
+    ]);
+    expect(p.boards).toEqual([{ title: "Launch", openCardCount: 3 }]);
+  });
+
+  it("counts and lists everyone's actions, one save as one", async () => {
+    const project = await projectOf(ann);
+    await run(
+      ann,
+      `mutation ($o: ID!) { addWorkspaceMember(workspaceId: $o, email: "bob@example.com") { id } }`,
+      { o: await orgOf(ann) },
+    );
+    const board = await newBoard(ann, project);
+    await addCards(ann, board.lists[0].id, ["Fix login"]);
+    const card = await cardId(board.id, "Fix login");
+    // One save that changes two things.
+    await run(ann, UPDATE, { id: card, p: "LOW", t: "Fix sign-in" });
+    await run(bob, `mutation ($c: ID!) { addComment(cardId: $c, text: "On it") { id } }`, {
+      c: card,
+    });
+
+    const { project: p } = await run(ann, DASHBOARD, { p: project });
+    expect(p.activity).toHaveLength(14);
+    expect(p.activity.at(-1).count).toBe(3);
+    expect(p.activity.slice(0, -1).every((d: { count: number }) => d.count === 0)).toBe(true);
+    expect(p.topContributors).toEqual([
+      { count: 2, user: { name: "Ann" } },
+      { count: 1, user: { name: "Bob" } },
+    ]);
+    expect(p.recentActivity).toEqual([
+      { card: { title: "Fix sign-in" }, activity: null, comment: { text: "On it" } },
+      {
+        card: { title: "Fix sign-in" },
+        activity: [{ kind: "RENAMED" }, { kind: "PRIORITY" }],
+        comment: null,
+      },
+      { card: { title: "Fix sign-in" }, activity: [{ kind: "CREATED" }], comment: null },
+    ]);
+  });
+
+  it("hides the project from people outside its workspace", async () => {
+    const project = await projectOf(ann);
+    await projectOf(bob);
+    expect((await run(bob, DASHBOARD, { p: project })).project).toBeNull();
+  });
+});

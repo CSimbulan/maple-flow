@@ -12,7 +12,9 @@ import {
   ProjectModel,
   UserModel,
   type BoardDoc,
+  type ActivityDoc,
   type CardDoc,
+  type CommentDoc,
   type ListDoc,
   type OrganizationDoc,
   type ProjectDoc,
@@ -57,6 +59,32 @@ async function boardsViewerCanOpen(userId: string): Promise<BoardDoc[]> {
 }
 
 const MAX_ASSIGNED_CARDS = 50;
+
+/**
+ * Open cards on `boardIds` (not archived, in a list that isn't archived) that also match
+ * `filter`, in no particular order.
+ */
+async function openCardsOn(
+  boardIds: Types.ObjectId[],
+  filter: Record<string, unknown> = {},
+): Promise<CardDoc[]> {
+  const cards = await CardModel.find({
+    ...filter,
+    archived: false,
+    boardId: { $in: boardIds },
+  }).lean<CardDoc[]>();
+  const activeLists = new Set(
+    (
+      await ListModel.find({
+        _id: { $in: [...new Set(cards.map((c) => c.listId.toString()))] },
+        archived: false,
+      })
+        .select({ _id: 1 })
+        .lean<Pick<ListDoc, "_id">[]>()
+    ).map((l) => l._id.toString()),
+  );
+  return cards.filter((c) => activeLists.has(c.listId.toString()));
+}
 const DAY = 24 * 60 * 60 * 1000;
 
 // assignedCards and assignedCardCount in one request share a single lookup.
@@ -72,27 +100,56 @@ function assignedCardsOf(ctx: Context): Promise<CardDoc[]> {
     cached = (async () => {
       const userId = requireUserId(ctx);
       const boardIds = (await boardsViewerCanOpen(userId)).map((b) => b._id);
-      const cards = await CardModel.find({
-        assigneeIds: userId,
-        archived: false,
-        boardId: { $in: boardIds },
-      }).lean<CardDoc[]>();
-      const activeLists = new Set(
-        (
-          await ListModel.find({
-            _id: { $in: [...new Set(cards.map((c) => c.listId.toString()))] },
-            archived: false,
-          })
-            .select({ _id: 1 })
-            .lean<Pick<ListDoc, "_id">[]>()
-        ).map((l) => l._id.toString()),
-      );
-      return cards.filter((c) => activeLists.has(c.listId.toString())).sort(compareAssigned);
+      return (await openCardsOn(boardIds, { assigneeIds: userId })).sort(compareAssigned);
     })();
     assignedCache.set(ctx, cached);
   }
   return cached;
 }
+
+/**
+ * How many actions happened on each of the last `days` days in `timeZone` (oldest first,
+ * including days with none): activity entries matching `activityMatch` plus comments matching
+ * `commentMatch`. One save can log several entries at once (e.g. a new card with a due date and
+ * a priority); the feed shows them as one sentence, so they count as one action.
+ */
+async function dailyCounts(
+  activityMatch: Record<string, unknown>,
+  commentMatch: Record<string, unknown>,
+  days: number,
+  timeZone: string,
+): Promise<{ date: string; count: number }[]> {
+  if (!isTimeZone(timeZone)) throw badInput("Unknown time zone");
+  const dates = lastDays(days, timeZone);
+  // A day's margin so the first local day is complete in any time zone.
+  const since = new Date(Date.now() - (days + 1) * DAY);
+  const byDay = (match: Record<string, unknown>, group: Record<string, string>) => [
+    { $match: { ...match, createdAt: { $gte: since } } },
+    { $group: { _id: { ...group, createdAt: "$createdAt" } } },
+    { $project: { createdAt: "$_id.createdAt" } },
+    {
+      $group: {
+        _id: { $dateToString: { format: "%Y-%m-%d", date: "$createdAt", timezone: timeZone } },
+        count: { $sum: 1 },
+      },
+    },
+  ];
+  type Row = { _id: string; count: number };
+  const [activity, comments] = await Promise.all([
+    ActivityModel.aggregate<Row>(byDay(activityMatch, { cardId: "$cardId", actorId: "$actorId" })),
+    // Each comment is its own action.
+    CommentModel.aggregate<Row>(byDay(commentMatch, { id: "$_id" })),
+  ]);
+  const counts = new Map<string, number>();
+  for (const row of [...activity, ...comments]) {
+    counts.set(row._id, (counts.get(row._id) ?? 0) + row.count);
+  }
+  return dates.map((date) => ({ date, count: counts.get(date) ?? 0 }));
+}
+
+/** A count argument kept between 1 and `max`. */
+const clamp = (n: number | null | undefined, fallback: number, max: number) =>
+  Math.max(1, Math.min(n ?? fallback, max));
 
 function isTimeZone(timeZone: string): boolean {
   try {
@@ -147,6 +204,12 @@ export function defineWorkspaceSchema({
   UserRef,
   StartPageEnum,
   ActivityDayRef,
+  ActivityRef,
+  CommentRef,
+  PriorityEnum,
+  PriorityCountRef,
+  ContributorRef,
+  ProjectFeedItemRef,
   FavoritePayloadRef,
   CreateProjectPayloadRef,
 }: SchemaParts) {
@@ -238,6 +301,192 @@ export function defineWorkspaceSchema({
     }),
   });
 
+  // ---- Project dashboard ----
+  builder.objectType(PriorityCountRef, {
+    description: "How many open cards have one priority (or none).",
+    fields: (t) => ({
+      priority: t.field({ type: PriorityEnum, nullable: true, resolve: (p) => p.priority }),
+      count: t.exposeInt("count"),
+    }),
+  });
+  builder.objectType(ContributorRef, {
+    description: "Someone and how many things they did.",
+    fields: (t) => ({
+      user: t.field({ type: UserRef, resolve: (c) => c.user }),
+      count: t.exposeInt("count"),
+    }),
+  });
+  builder.objectType(ProjectFeedItemRef, {
+    description:
+      "One thing that happened on a card: a save's activity entries, or a comment (exactly one " +
+      "of `activity` and `comment` is set).",
+    fields: (t) => ({
+      at: t.string({ resolve: (i) => i.at.toISOString() }),
+      card: t.field({ type: CardRef, resolve: (i) => i.card }),
+      activity: t.field({ type: [ActivityRef], nullable: true, resolve: (i) => i.activity }),
+      comment: t.field({ type: CommentRef, nullable: true, resolve: (i) => i.comment }),
+    }),
+  });
+
+  const boardIdsOf = async (ctx: Context, project: ProjectDoc) =>
+    (await ctx.loaders.boardsByProject.load(project._id.toString())).map((b) => b._id);
+  // openCardCount, dueCards and priorityCounts in one request share one lookup.
+  const openCache = new WeakMap<Context, Map<string, Promise<CardDoc[]>>>();
+  const openCardsOfProject = (ctx: Context, project: ProjectDoc) => {
+    let perProject = openCache.get(ctx);
+    if (!perProject) openCache.set(ctx, (perProject = new Map()));
+    const key = project._id.toString();
+    let cards = perProject.get(key);
+    if (!cards) {
+      cards = boardIdsOf(ctx, project).then((ids) => openCardsOn(ids));
+      perProject.set(key, cards);
+    }
+    return cards;
+  };
+
+  builder.objectFields(BoardRef, (t) => ({
+    openCardCount: t.int({
+      description: "Cards on the board that aren't archived and aren't in an archived list.",
+      resolve: (b, _args, ctx) => ctx.loaders.openCardCountByBoard.load(b._id.toString()),
+    }),
+  }));
+
+  builder.objectFields(ProjectRef, (t) => ({
+    openCardCount: t.int({
+      description: "Cards on the project's boards that aren't archived or in archived lists.",
+      resolve: async (p, _args, ctx) => (await openCardsOfProject(ctx, p)).length,
+    }),
+    dueCards: t.field({
+      type: [CardRef],
+      description:
+        "Open cards with a due date on the project's boards: due soonest first, then highest " +
+        "priority. At most `limit` (up to 200).",
+      args: { limit: t.arg.int({ defaultValue: 100 }) },
+      resolve: async (p, args, ctx) =>
+        (await openCardsOfProject(ctx, p))
+          .filter((c) => c.dueDate)
+          .sort(compareAssigned)
+          .slice(0, clamp(args.limit, 100, 200)),
+    }),
+    priorityCounts: t.field({
+      type: [PriorityCountRef],
+      description: "Open cards per priority, most urgent first, then cards with none.",
+      resolve: async (p, _args, ctx) => {
+        const cards = await openCardsOfProject(ctx, p);
+        return [...PRIORITIES, null].map((priority) => ({
+          priority,
+          count: cards.filter((c) => (c.priority ?? null) === priority).length,
+        }));
+      },
+    }),
+    activity: t.field({
+      type: [ActivityDayRef],
+      description:
+        "How many things everyone did (card activity and comments) on the project's boards on " +
+        "each of the last `days` days in `timeZone`, oldest first, including days with none.",
+      args: {
+        days: t.arg.int({ defaultValue: 14 }),
+        timeZone: t.arg.string({ required: true }),
+      },
+      resolve: async (p, args, ctx) => {
+        const onBoards = { boardId: { $in: await boardIdsOf(ctx, p) } };
+        return dailyCounts(onBoards, onBoards, clamp(args.days, 14, 60), args.timeZone);
+      },
+    }),
+    topContributors: t.field({
+      type: [ContributorRef],
+      description:
+        "Who did the most (card activity and comments) on the project's boards in the last " +
+        "`days` days, most first. One save counts as one action.",
+      args: {
+        days: t.arg.int({ defaultValue: 14 }),
+        limit: t.arg.int({ defaultValue: 5 }),
+      },
+      resolve: async (p, args, ctx) => {
+        const since = new Date(Date.now() - clamp(args.days, 14, 60) * DAY);
+        const match = { boardId: { $in: await boardIdsOf(ctx, p) }, createdAt: { $gte: since } };
+        type Row = { _id: Types.ObjectId; count: number };
+        const [activity, comments] = await Promise.all([
+          ActivityModel.aggregate<Row>([
+            { $match: match },
+            {
+              $group: { _id: { cardId: "$cardId", actorId: "$actorId", createdAt: "$createdAt" } },
+            },
+            { $group: { _id: "$_id.actorId", count: { $sum: 1 } } },
+          ]),
+          CommentModel.aggregate<Row>([
+            { $match: match },
+            { $group: { _id: "$authorId", count: { $sum: 1 } } },
+          ]),
+        ]);
+        const counts = new Map<string, number>();
+        for (const row of [...activity, ...comments]) {
+          const id = row._id.toString();
+          counts.set(id, (counts.get(id) ?? 0) + row.count);
+        }
+        const ranked = [...counts].sort((a, b) => b[1] - a[1]);
+        const users = await ctx.loaders.userById.loadMany(ranked.map(([id]) => id));
+        return ranked
+          .flatMap(([, count], i) => {
+            const user = users[i];
+            return user && !(user instanceof Error) ? [{ user, count }] : [];
+          })
+          .slice(0, clamp(args.limit, 5, 20));
+      },
+    }),
+    recentActivity: t.field({
+      type: [ProjectFeedItemRef],
+      description:
+        "The latest things that happened on the project's boards, newest first: each save's " +
+        "activity entries as one item, and each comment. At most `limit` (up to 50).",
+      args: { limit: t.arg.int({ defaultValue: 15 }) },
+      resolve: async (p, args, ctx) => {
+        const limit = clamp(args.limit, 15, 50);
+        const onBoards = { boardId: { $in: await boardIdsOf(ctx, p) } };
+        const [entries, comments] = await Promise.all([
+          // A save can log several entries; fetch enough to fill `limit` items.
+          ActivityModel.find(onBoards)
+            .sort({ createdAt: -1, _id: -1 })
+            .limit(limit * 4)
+            .lean<ActivityDoc[]>(),
+          CommentModel.find(onBoards).sort({ createdAt: -1 }).limit(limit).lean<CommentDoc[]>(),
+        ]);
+        type Item = {
+          at: Date;
+          cardId: string;
+          activity: ActivityDoc[] | null;
+          comment: CommentDoc | null;
+        };
+        const items: Item[] = [];
+        const saves = new Map<string, ActivityDoc[]>();
+        for (const e of entries) {
+          const key = [e.cardId, e.actorId, e.createdAt.getTime()].join(":");
+          const save = saves.get(key);
+          // Newest first here; unshift keeps a save's entries in the order they were logged.
+          if (save) save.unshift(e);
+          else {
+            const activity = [e];
+            saves.set(key, activity);
+            items.push({ at: e.createdAt, cardId: e.cardId.toString(), activity, comment: null });
+          }
+        }
+        for (const c of comments) {
+          items.push({ at: c.createdAt, cardId: c.cardId.toString(), activity: null, comment: c });
+        }
+        const newest = items.sort((a, b) => b.at.getTime() - a.at.getTime()).slice(0, limit);
+        const cards = new Map(
+          (
+            await CardModel.find({ _id: { $in: newest.map((i) => i.cardId) } }).lean<CardDoc[]>()
+          ).map((c) => [c._id.toString(), c]),
+        );
+        return newest.flatMap(({ cardId, ...item }) => {
+          const card = cards.get(cardId);
+          return card ? [{ ...item, card }] : [];
+        });
+      },
+    }),
+  }));
+
   builder.queryFields((t) => ({
     workspaces: t.field({
       type: [WorkspaceRef],
@@ -298,37 +547,13 @@ export function defineWorkspaceSchema({
         timeZone: t.arg.string({ required: true }),
       },
       resolve: async (_root, args, ctx) => {
-        const userId = requireUserId(ctx);
-        const days = Math.max(1, Math.min(args.days ?? 14, 60));
-        if (!isTimeZone(args.timeZone)) throw badInput("Unknown time zone");
-        const dates = lastDays(days, args.timeZone);
-        // A day's margin so the first local day is complete in any time zone.
-        const since = new Date(Date.now() - (days + 1) * DAY);
-        const byDay = (field: "actorId" | "authorId") => [
-          { $match: { [field]: new Types.ObjectId(userId), createdAt: { $gte: since } } },
-          // One save can log several entries at once (e.g. a new card with a due date and a
-          // priority); the feed shows them as one sentence, so they count as one action.
-          { $group: { _id: { cardId: "$cardId", createdAt: "$createdAt" } } },
-          { $project: { createdAt: "$_id.createdAt" } },
-          {
-            $group: {
-              _id: {
-                $dateToString: { format: "%Y-%m-%d", date: "$createdAt", timezone: args.timeZone },
-              },
-              count: { $sum: 1 },
-            },
-          },
-        ];
-        type Row = { _id: string; count: number };
-        const [activity, comments] = await Promise.all([
-          ActivityModel.aggregate<Row>(byDay("actorId")),
-          CommentModel.aggregate<Row>(byDay("authorId")),
-        ]);
-        const counts = new Map<string, number>();
-        for (const row of [...activity, ...comments]) {
-          counts.set(row._id, (counts.get(row._id) ?? 0) + row.count);
-        }
-        return dates.map((date) => ({ date, count: counts.get(date) ?? 0 }));
+        const me = new Types.ObjectId(requireUserId(ctx));
+        return dailyCounts(
+          { actorId: me },
+          { authorId: me },
+          clamp(args.days, 14, 60),
+          args.timeZone,
+        );
       },
     }),
     sharedBoards: t.field({

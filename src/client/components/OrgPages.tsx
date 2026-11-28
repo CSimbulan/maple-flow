@@ -27,7 +27,8 @@ import {
   ProjectQuery,
   RenameProjectMutation,
 } from "../operations";
-import { AddTile, BoardTiles, TileGrid, tileSx } from "./BoardTiles";
+import { AddTile, TileGrid, tileSx } from "./BoardTiles";
+import { ProjectDashboard } from "./ProjectDashboard";
 import { ConfirmDelete } from "./ConfirmDelete";
 import { EditableTitle } from "./EditableTitle";
 import { FavoriteButton } from "./FavoriteButton";
@@ -163,8 +164,9 @@ export function ProjectPage({ projectId }: { projectId: string }) {
   const router = useRouter();
   const notify = useNotify();
   const { data, loading, error } = useQuery(ProjectQuery, {
-    variables: { id: projectId },
-    // Boards may have been created or deleted elsewhere since this was last open.
+    // The activity graph counts days in the viewer's own time zone.
+    variables: { id: projectId, timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone },
+    // Boards and cards may have changed elsewhere since this was last open.
     fetchPolicy: "cache-and-network",
   });
   const project = data?.project;
@@ -237,7 +239,7 @@ export function ProjectPage({ projectId }: { projectId: string }) {
           Delete Project
         </MenuItem>
       </Menu>
-      <BoardTiles boards={project.boards} projectId={project.id} />
+      <ProjectDashboard project={project} viewerId={data?.me?.id} />
       <ConfirmDelete
         open={confirmDelete}
         title={`Delete Project “${project.name}”?`}
