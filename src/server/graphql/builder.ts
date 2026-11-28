@@ -39,6 +39,11 @@ export function createBuilder() {
       project: ProjectDoc;
       workspace: OrganizationDoc;
     }>("CreateProjectPayload"),
+    MoveProjectPayloadRef: builder.objectRef<{
+      project: ProjectDoc;
+      from: OrganizationDoc;
+      to: OrganizationDoc;
+    }>("MoveProjectPayload"),
     BoardRef: builder.objectRef<BoardDoc>("Board"),
     ListRef: builder.objectRef<ListDoc>("List"),
     CardRef: builder.objectRef<CardDoc>("Card"),

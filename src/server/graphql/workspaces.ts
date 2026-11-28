@@ -212,6 +212,7 @@ export function defineWorkspaceSchema({
   ProjectFeedItemRef,
   FavoritePayloadRef,
   CreateProjectPayloadRef,
+  MoveProjectPayloadRef,
 }: SchemaParts) {
   // ---- Favorites ----
   const isFavorite = async (
@@ -486,6 +487,15 @@ export function defineWorkspaceSchema({
       },
     }),
   }));
+
+  builder.objectType(MoveProjectPayloadRef, {
+    description: "The moved project, and the workspaces it left and joined.",
+    fields: (t) => ({
+      project: t.field({ type: ProjectRef, resolve: (p) => p.project }),
+      from: t.field({ type: WorkspaceRef, resolve: (p) => p.from }),
+      to: t.field({ type: WorkspaceRef, resolve: (p) => p.to }),
+    }),
+  });
 
   builder.queryFields((t) => ({
     workspaces: t.field({
@@ -763,6 +773,63 @@ export function defineWorkspaceSchema({
         ).lean<ProjectDoc>())!;
         ctx.loaders.projectById.clear(args.id).prime(args.id, renamed);
         return renamed;
+      },
+    }),
+    moveProject: t.field({
+      type: MoveProjectPayloadRef,
+      description:
+        "Move a project, with its boards, to another workspace. Only the owner of its current " +
+        "workspace can, and they must be a member of the other one. People assigned to its cards " +
+        "who aren't in the new workspace become guests on those boards, so they keep access and " +
+        "their assignments; other members of the old workspace lose access.",
+      args: { id: t.arg.id({ required: true }), workspaceId: t.arg.id({ required: true }) },
+      resolve: async (_root, args, ctx) => {
+        const { project, org: from } = await requireProject(ctx, args.id);
+        if (from.ownerId.toString() !== ctx.userId) {
+          throw forbidden("Only the workspace owner can move projects");
+        }
+        const to = await requireOrgMember(ctx, args.workspaceId);
+        if (to._id.equals(from._id)) throw badInput("The project is already in that workspace");
+
+        // Only if it's still where it was, so two moves at once can't both go through.
+        const moved = await ProjectModel.findOneAndUpdate(
+          { _id: project._id, orgId: from._id },
+          { $set: { orgId: to._id } },
+          { returnDocument: "after" },
+        ).lean<ProjectDoc>();
+        if (!moved) throw badInput("The project was moved or deleted meanwhile");
+        ctx.loaders.projectById.clear(args.id).prime(args.id, moved);
+
+        // Keep assignees who aren't in the new workspace as guests on their boards.
+        const boards = await BoardModel.find({ projectId: project._id }).lean<BoardDoc[]>();
+        const inNewWorkspace = new Set(to.memberIds.map(String));
+        const rows = await CardModel.aggregate<{ _id: Types.ObjectId; userIds: Types.ObjectId[] }>([
+          { $match: { boardId: { $in: boards.map((b) => b._id) } } },
+          { $unwind: "$assigneeIds" },
+          { $group: { _id: "$boardId", userIds: { $addToSet: "$assigneeIds" } } },
+        ]);
+        const guests = rows
+          .map((r) => ({
+            boardId: r._id,
+            userIds: r.userIds.filter((id) => !inNewWorkspace.has(id.toString())),
+          }))
+          .filter((g) => g.userIds.length > 0);
+        if (guests.length > 0) {
+          await BoardModel.bulkWrite(
+            guests.map((g) => ({
+              updateOne: {
+                filter: { _id: g.boardId },
+                update: { $addToSet: { memberIds: { $each: g.userIds } } },
+              },
+            })),
+          );
+        }
+        for (const b of boards) ctx.loaders.boardById.clear(b._id.toString());
+        return {
+          project: moved,
+          from: await reloadOrg(ctx, from._id),
+          to: await reloadOrg(ctx, to._id),
+        };
       },
     }),
     deleteProject: t.field({

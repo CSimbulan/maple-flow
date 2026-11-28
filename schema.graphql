@@ -212,6 +212,13 @@ type MoveCardsPayload {
   toList: List!
 }
 
+"""The moved project, and the workspaces it left and joined."""
+type MoveProjectPayload {
+  from: Workspace!
+  project: Project!
+  to: Workspace!
+}
+
 type Mutation {
   addBoardMember(boardId: ID!, email: String!): Board!
 
@@ -274,6 +281,11 @@ type Mutation {
   moveAllCards(fromListId: ID!, toListId: ID!): MoveCardsPayload!
   moveCard(afterId: ID, beforeId: ID, id: ID!, toListId: ID!): MoveCardPayload!
   moveList(afterId: ID, beforeId: ID, id: ID!): Board!
+
+  """
+  Move a project, with its boards, to another workspace. Only the owner of its current workspace can, and they must be a member of the other one. People assigned to its cards who aren't in the new workspace become guests on those boards, so they keep access and their assignments; other members of the old workspace lose access.
+  """
+  moveProject(id: ID!, workspaceId: ID!): MoveProjectPayload!
   removeBoardMember(boardId: ID!, userId: ID!): Board!
 
   """

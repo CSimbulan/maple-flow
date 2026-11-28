@@ -1936,3 +1936,82 @@ describe("transferring workspace ownership", () => {
     ).toEqual({ name: "Ann" });
   });
 });
+
+describe("moving a project to another workspace", () => {
+  const MOVE = `mutation ($p: ID!, $w: ID!) {
+    moveProject(id: $p, workspaceId: $w) {
+      project { name workspace { name } }
+      from { projects { name } }
+      to { projects { name } }
+    }
+  }`;
+  const ADD = `mutation ($o: ID!, $e: String!) { addWorkspaceMember(workspaceId: $o, email: $e) { id } }`;
+  const newWorkspace = async (userId: string, name: string) =>
+    (await run(userId, `mutation ($n: String!) { createWorkspace(name: $n) { id } }`, { n: name }))
+      .createWorkspace.id as string;
+  /** Ann's first project, renamed "Website" so it stands apart from new workspaces' "General". */
+  const website = async () => {
+    const p = await projectOf(ann);
+    await run(ann, `mutation ($p: ID!) { renameProject(id: $p, name: "Website") { id } }`, { p });
+    return p;
+  };
+  const canOpen = async (userId: string, boardId: string) =>
+    !!(await run(userId, `query ($b: ID!) { board(id: $b) { id } }`, { b: boardId })).board;
+
+  it("moves the project and its boards, keeping assignees as board guests", async () => {
+    const cid = (await UserModel.create({ email: "cid@example.com", name: "Cid" }))._id.toString();
+    const personal = await orgOf(ann);
+    const project = await website();
+    await run(ann, ADD, { o: personal, e: "bob@example.com" });
+    await run(ann, ADD, { o: personal, e: "cid@example.com" });
+    const board = await newBoard(ann, project);
+    await addCards(ann, board.lists[0].id, ["Fix login"]);
+    await run(
+      ann,
+      `mutation ($id: ID!, $a: [ID!]) { updateCard(id: $id, assigneeIds: $a) { id } }`,
+      {
+        id: await cardId(board.id, "Fix login"),
+        a: [bob, ann],
+      },
+    );
+    const team = await newWorkspace(ann, "Team");
+
+    const { moveProject } = await run(ann, MOVE, { p: project, w: team });
+    expect(moveProject).toEqual({
+      project: { name: "Website", workspace: { name: "Team" } },
+      from: { projects: [] },
+      to: { projects: [{ name: "General" }, { name: "Website" }] },
+    });
+
+    // Ann is in Team; Bob was assigned, so he's now a guest on the board and keeps his card.
+    expect(await canOpen(ann, board.id)).toBe(true);
+    expect(await canOpen(bob, board.id)).toBe(true);
+    const { board: b } = await run(bob, BOARD, { id: board.id });
+    expect(b.lists[0].cards[0].assignees.map((a: { id: string }) => a.id).sort()).toEqual(
+      [ann, bob].sort(),
+    );
+    // ...but not a member of the project's new workspace.
+    expect(
+      (await run(bob, `query ($p: ID!) { project(id: $p) { id } }`, { p: project })).project,
+    ).toBeNull();
+    // Cid wasn't assigned to anything, so he loses access.
+    expect(await canOpen(cid, board.id)).toBe(false);
+  });
+
+  it("is only for the owner, into a workspace they belong to", async () => {
+    const personal = await orgOf(ann);
+    const project = await website();
+    const team = await newWorkspace(ann, "Team");
+    await run(ann, ADD, { o: personal, e: "bob@example.com" });
+    await run(ann, ADD, { o: team, e: "bob@example.com" });
+    const bobs = await newWorkspace(bob, "Bob's");
+
+    expect(await errorCode(run(bob, MOVE, { p: project, w: team }))).toBe("FORBIDDEN");
+    expect(await errorCode(run(ann, MOVE, { p: project, w: bobs }))).toBe("NOT_FOUND");
+    expect(await errorCode(run(ann, MOVE, { p: project, w: personal }))).toBe("BAD_USER_INPUT");
+    expect(
+      (await run(ann, `query ($p: ID!) { project(id: $p) { workspace { name } } }`, { p: project }))
+        .project.workspace.name,
+    ).toBe("Personal");
+  });
+});

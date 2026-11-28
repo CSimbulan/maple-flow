@@ -28,6 +28,7 @@ import {
   RenameProjectMutation,
 } from "../operations";
 import { AddTile, TileGrid, tileSx } from "./BoardTiles";
+import { MoveProjectDialog } from "./MoveProjectDialog";
 import { ProjectDashboard } from "./ProjectDashboard";
 import { ConfirmDelete } from "./ConfirmDelete";
 import { EditableTitle } from "./EditableTitle";
@@ -173,6 +174,7 @@ export function ProjectPage({ projectId }: { projectId: string }) {
   useShowOrg(project?.workspace.id);
   const [menuAnchor, setMenuAnchor] = useState<HTMLElement | null>(null);
   const [confirmDelete, setConfirmDelete] = useState(false);
+  const [moving, setMoving] = useState(false);
   const [renameProject] = useMutation(RenameProjectMutation);
   const [deleteProject, { loading: deleting }] = useMutation(DeleteProjectMutation);
 
@@ -230,6 +232,14 @@ export function ProjectPage({ projectId }: { projectId: string }) {
       </Typography>
       <Menu anchorEl={menuAnchor} open={!!menuAnchor} onClose={() => setMenuAnchor(null)}>
         <MenuItem
+          onClick={() => {
+            setMenuAnchor(null);
+            setMoving(true);
+          }}
+        >
+          Move to Workspace
+        </MenuItem>
+        <MenuItem
           sx={{ color: "error.main" }}
           onClick={() => {
             setMenuAnchor(null);
@@ -240,6 +250,12 @@ export function ProjectPage({ projectId }: { projectId: string }) {
         </MenuItem>
       </Menu>
       <ProjectDashboard project={project} viewerId={data?.me?.id} />
+      <MoveProjectDialog
+        open={moving}
+        project={project}
+        workspace={org}
+        onClose={() => setMoving(false)}
+      />
       <ConfirmDelete
         open={confirmDelete}
         title={`Delete Project “${project.name}”?`}

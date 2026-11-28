@@ -713,6 +713,39 @@ export const RenameProjectMutation = graphql(`
   }
 `);
 
+export const MoveProjectMutation = graphql(`
+  mutation MoveProject($id: ID!, $workspaceId: ID!) {
+    moveProject(id: $id, workspaceId: $workspaceId) {
+      project {
+        id
+        workspace {
+          ...WorkspaceSummaryFields
+        }
+      }
+      from {
+        id
+        projects {
+          id
+          name
+          boards {
+            id
+          }
+        }
+      }
+      to {
+        id
+        projects {
+          id
+          name
+          boards {
+            id
+          }
+        }
+      }
+    }
+  }
+`);
+
 export const DeleteProjectMutation = graphql(`
   mutation DeleteProject($id: ID!) {
     deleteProject(id: $id) {
