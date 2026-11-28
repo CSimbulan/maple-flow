@@ -13,3 +13,16 @@ export const PRIORITY_LABELS: Record<Priority, string> = {
   LOW: "Low",
   LOWEST: "Lowest",
 };
+
+/**
+ * How many of `cards` have each priority, most urgent first, then how many have none. Every
+ * level is listed, zeros included.
+ */
+export function countByPriority(
+  cards: readonly { priority?: Priority | null }[],
+): { priority: Priority | null; count: number }[] {
+  return [...PRIORITIES, null].map((priority) => ({
+    priority,
+    count: cards.filter((c) => (c.priority ?? null) === priority).length,
+  }));
+}

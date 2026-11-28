@@ -30,6 +30,7 @@ import {
 import { CARD_SORTS, CARD_SORT_LABELS, type CardSort } from "@/lib/card-sort";
 import { BRAND } from "@/brand";
 import { LIST_COLORS } from "@/lib/list-colors";
+import { CardCount } from "./CardCount";
 import { cardHasDetails, SortableCard } from "./CardItem";
 import { useCollapsedCards } from "../collapsed-cards";
 import { DragHandle } from "./DragHandle";
@@ -68,8 +69,11 @@ export function ListColumn({
   otherLists,
   onOpenCard,
   onAddCard,
+  showCount = true,
 }: {
   list: BoardList;
+  /** Show the card count (with its breakdown by priority) in the header. */
+  showCount?: boolean;
   /** The board's other lists, in board order, for Move All Cards. */
   otherLists: { id: string; title: string; color: string }[];
   cardIds: string[];
@@ -178,6 +182,12 @@ export function ListColumn({
             }
           />
         </Box>
+        {showCount && (
+          <CardCount
+            listTitle={list.title}
+            cards={cardIds.flatMap((id) => cardsById.get(id) ?? [])}
+          />
+        )}
         <IconButton
           size="small"
           aria-label="List actions"

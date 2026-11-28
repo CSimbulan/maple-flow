@@ -40,6 +40,7 @@ import {
   type BoardCard,
   type Columns,
 } from "../board-moves";
+import { useShowCardCounts } from "../card-counts";
 import { CollapsedCardsProvider } from "../collapsed-cards";
 import { useShowOrg } from "../current-org";
 import { errorMessage, useNotify } from "../notify";
@@ -119,6 +120,7 @@ function BoardCanvas({ board }: { board: Board }) {
   const [moveCard] = useMutation(MoveCardMutation);
   const [moveList] = useMutation(MoveListMutation);
   const [createList] = useMutation(CreateListMutation);
+  const [showCardCounts] = useShowCardCounts(board.id);
   // A ?card=<id> link (from the home page's Assigned to Me) opens that card when the board loads.
   const searchParams = useSearchParams();
   const pathname = usePathname();
@@ -306,6 +308,7 @@ function BoardCanvas({ board }: { board: Board }) {
                   otherLists={board.lists.filter((l) => l.id !== list.id)}
                   onOpenCard={setOpenCardId}
                   onAddCard={() => setNewCardList({ id: list.id, title: list.title })}
+                  showCount={showCardCounts}
                 />
               ) : null;
             })}

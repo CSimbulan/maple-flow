@@ -3,6 +3,7 @@
 import { useMutation } from "@apollo/client/react";
 import ArchiveOutlinedIcon from "@mui/icons-material/ArchiveOutlined";
 import LocalOfferOutlinedIcon from "@mui/icons-material/LocalOfferOutlined";
+import NumbersIcon from "@mui/icons-material/Numbers";
 import MoreHorizIcon from "@mui/icons-material/MoreHoriz";
 import StarIcon from "@mui/icons-material/Star";
 import StarBorderIcon from "@mui/icons-material/StarBorder";
@@ -13,15 +14,18 @@ import Button from "@mui/material/Button";
 import Divider from "@mui/material/Divider";
 import IconButton from "@mui/material/IconButton";
 import ListItemIcon from "@mui/material/ListItemIcon";
+import ListItemText from "@mui/material/ListItemText";
 import Menu from "@mui/material/Menu";
 import MenuItem from "@mui/material/MenuItem";
 import Stack from "@mui/material/Stack";
+import Switch from "@mui/material/Switch";
 import Tooltip from "@mui/material/Tooltip";
 import Typography from "@mui/material/Typography";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import type { Board } from "../board-moves";
+import { useShowCardCounts } from "../card-counts";
 import { formatDate } from "@/lib/format-date";
 import { BOARD_BACKGROUNDS } from "../colors";
 import { errorMessage, useNotify } from "../notify";
@@ -51,6 +55,7 @@ export function BoardHeader({ board }: { board: Board }) {
   const [shareOpen, setShareOpen] = useState(false);
   const [archivedOpen, setArchivedOpen] = useState(false);
   const [tagsOpen, setTagsOpen] = useState(false);
+  const [showCardCounts, setShowCardCounts] = useShowCardCounts(board.id);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [updateBoard] = useMutation(UpdateBoardMutation);
   const [deleteBoard, { loading: deleting }] = useMutation(DeleteBoardMutation);
@@ -230,6 +235,26 @@ export function BoardHeader({ board }: { board: Board }) {
             <LocalOfferOutlinedIcon fontSize="small" />
           </ListItemIcon>
           Edit Tags
+        </MenuItem>
+        {/* Keeps the menu open, so the switch can be flipped back right away. */}
+        <MenuItem
+          role="menuitemcheckbox"
+          aria-checked={showCardCounts}
+          onClick={() => setShowCardCounts(!showCardCounts)}
+        >
+          <ListItemIcon>
+            <NumbersIcon fontSize="small" />
+          </ListItemIcon>
+          <ListItemText>Show Card Counts</ListItemText>
+          <Switch
+            size="small"
+            edge="end"
+            checked={showCardCounts}
+            tabIndex={-1}
+            // The menu item handles the click and carries the state for screen readers.
+            slotProps={{ input: { "aria-hidden": true } }}
+            sx={{ ml: 2, pointerEvents: "none" }}
+          />
         </MenuItem>
         <Divider />
         {/* 16px all round: the divider above adds 8px to pt, the one below adds none. */}

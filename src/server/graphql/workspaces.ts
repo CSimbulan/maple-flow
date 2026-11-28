@@ -1,7 +1,7 @@
 import { Types } from "mongoose";
 import { z } from "zod";
 import { deleteProjects } from "../db/cascade";
-import { PRIORITIES } from "../../lib/priority";
+import { PRIORITIES, countByPriority } from "../../lib/priority";
 import {
   ActivityModel,
   BoardModel,
@@ -372,13 +372,7 @@ export function defineWorkspaceSchema({
     priorityCounts: t.field({
       type: [PriorityCountRef],
       description: "Open cards per priority, most urgent first, then cards with none.",
-      resolve: async (p, _args, ctx) => {
-        const cards = await openCardsOfProject(ctx, p);
-        return [...PRIORITIES, null].map((priority) => ({
-          priority,
-          count: cards.filter((c) => (c.priority ?? null) === priority).length,
-        }));
-      },
+      resolve: async (p, _args, ctx) => countByPriority(await openCardsOfProject(ctx, p)),
     }),
     activity: t.field({
       type: [ActivityDayRef],
