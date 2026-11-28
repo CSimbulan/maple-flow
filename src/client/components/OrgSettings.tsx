@@ -11,6 +11,7 @@ import List from "@mui/material/List";
 import ListItem from "@mui/material/ListItem";
 import ListItemAvatar from "@mui/material/ListItemAvatar";
 import ListItemText from "@mui/material/ListItemText";
+import MenuItem from "@mui/material/MenuItem";
 import Paper from "@mui/material/Paper";
 import Stack from "@mui/material/Stack";
 import TextField from "@mui/material/TextField";
@@ -28,6 +29,7 @@ import {
   WorkspacesQuery,
   RemoveWorkspaceMemberMutation,
   RenameWorkspaceMutation,
+  TransferWorkspaceOwnershipMutation,
 } from "../operations";
 import { UserAvatar } from "./UserAvatar";
 import { ConfirmDelete } from "./ConfirmDelete";
@@ -58,7 +60,12 @@ export function OrgSettings({ orgId }: { orgId: string }) {
   const { data: me } = useQuery(MeQuery);
   const [email, setEmail] = useState("");
   const [addError, setAddError] = useState<string | null>(null);
-  const [confirm, setConfirm] = useState<"leave" | "delete" | null>(null);
+  const [confirm, setConfirm] = useState<"leave" | "delete" | "transfer" | null>(null);
+  // The member picked as the next owner, and the one a transfer is being confirmed for (kept
+  // while the dialog fades out, after the new owner has left the picker's list).
+  const [newOwnerId, setNewOwnerId] = useState("");
+  const [transferTo, setTransferTo] = useState<{ id: string; label: string } | null>(null);
+  const [transfer, { loading: transferring }] = useMutation(TransferWorkspaceOwnershipMutation);
   // Workspace members can open every board in it, so cached boards' member lists (the card
   // dialog's assignee choices) are refetched after these.
   const [addMember, { loading: adding }] = useMutation(AddWorkspaceMemberMutation, {
@@ -96,6 +103,8 @@ export function OrgSettings({ orgId }: { orgId: string }) {
   const myId = me?.me?.id;
   const boardCount = org.projects.reduce((n, p) => n + p.boards.length, 0);
   const joinedAt = new Map(org.memberships.map((m) => [m.user.id, new Date(m.joinedAt)]));
+  const otherMembers = org.members.filter((m) => m.id !== org.owner.id);
+  const newOwner = otherMembers.find((m) => m.id === newOwnerId);
 
   async function add(e: FormEvent) {
     e.preventDefault();
@@ -217,6 +226,47 @@ export function OrgSettings({ orgId }: { orgId: string }) {
         </List>
       </Section>
 
+      {org.viewerIsOwner && (
+        <Section title="Transfer Ownership">
+          <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
+            Make another member the owner. You&apos;ll stay on as a regular member.
+          </Typography>
+          {otherMembers.length > 0 ? (
+            <Stack direction={{ xs: "column", sm: "row" }} spacing={1}>
+              <TextField
+                select
+                size="small"
+                label="New Owner"
+                value={newOwner ? newOwnerId : ""}
+                onChange={(e) => setNewOwnerId(e.target.value)}
+                sx={{ minWidth: 0, flexGrow: 1 }}
+              >
+                {otherMembers.map((m) => (
+                  <MenuItem key={m.id} value={m.id}>
+                    {m.name ? `${m.name} (${m.email})` : m.email}
+                  </MenuItem>
+                ))}
+              </TextField>
+              <Button
+                color="error"
+                variant="outlined"
+                disabled={!newOwner}
+                onClick={() => {
+                  if (!newOwner) return;
+                  setTransferTo({ id: newOwner.id, label: newOwner.name ?? newOwner.email });
+                  setConfirm("transfer");
+                }}
+                sx={{ flexShrink: 0, height: 40 }}
+              >
+                Transfer Ownership
+              </Button>
+            </Stack>
+          ) : (
+            <Typography variant="body2">Add someone to the workspace first.</Typography>
+          )}
+        </Section>
+      )}
+
       {org.viewerIsOwner ? (
         <Section title="Delete Workspace">
           <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
@@ -258,6 +308,28 @@ export function OrgSettings({ orgId }: { orgId: string }) {
         {org.projects.length === 1 ? "" : "s"} and {boardCount} board{boardCount === 1 ? "" : "s"},
         including their lists and cards. All {org.members.length} member
         {org.members.length === 1 ? "" : "s"} lose access. It can&apos;t be undone.
+      </ConfirmDelete>
+      <ConfirmDelete
+        open={confirm === "transfer"}
+        title={`Transfer “${org.name}” to ${transferTo?.label ?? ""}?`}
+        confirmLabel="Transfer"
+        busy={transferring}
+        onClose={() => setConfirm(null)}
+        onConfirm={async () => {
+          if (!transferTo) return;
+          try {
+            await transfer({ variables: { workspaceId: org.id, userId: transferTo.id } });
+            notify(`${transferTo.label} now owns “${org.name}”`, "success");
+            setConfirm(null);
+            setNewOwnerId("");
+          } catch (err) {
+            notify(errorMessage(err));
+          }
+        }}
+      >
+        {transferTo?.label} will be able to rename or delete the workspace, delete its projects and
+        remove members. You&apos;ll stay on as a member, and only {transferTo?.label} can make you
+        the owner again.
       </ConfirmDelete>
       <ConfirmDelete
         open={confirm === "leave"}

@@ -654,6 +654,18 @@ export const AddWorkspaceMemberMutation = graphql(`
   }
 `);
 
+export const TransferWorkspaceOwnershipMutation = graphql(`
+  mutation TransferWorkspaceOwnership($workspaceId: ID!, $userId: ID!) {
+    transferWorkspaceOwnership(workspaceId: $workspaceId, userId: $userId) {
+      id
+      viewerIsOwner
+      owner {
+        ...UserFields
+      }
+    }
+  }
+`);
+
 export const RemoveWorkspaceMemberMutation = graphql(`
   mutation RemoveWorkspaceMember($workspaceId: ID!, $userId: ID!) {
     removeWorkspaceMember(workspaceId: $workspaceId, userId: $userId) {

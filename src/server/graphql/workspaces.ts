@@ -20,7 +20,7 @@ import {
   type ProjectDoc,
   type UserDoc,
 } from "../db/models";
-import { createOrganization } from "../db/workspace";
+import { createOrganization, joinDatesOf } from "../db/workspace";
 import type { SchemaParts } from "./builder";
 import type { Context } from "./context";
 import { lastActivityAt } from "./types";
@@ -711,6 +711,28 @@ export function defineWorkspaceSchema({
           { boardId: { $in: lostBoards.map((b) => b._id) } },
           { $pull: { assigneeIds: target } },
         );
+        return reloadOrg(ctx, org._id);
+      },
+    }),
+    transferWorkspaceOwnership: t.field({
+      type: WorkspaceRef,
+      description:
+        "Make another member the owner. Owner only. The previous owner stays on as a member.",
+      args: { workspaceId: t.arg.id({ required: true }), userId: t.arg.id({ required: true }) },
+      resolve: async (_root, args, ctx) => {
+        const org = await requireOrgOwner(ctx, args.workspaceId);
+        const target = objectId(args.userId, "User");
+        if (org.ownerId.equals(target)) throw badInput("They already own this workspace");
+        if (!isOrgMember(org, args.userId)) throw notFound("Member");
+        // Record join dates first: until then the owner's is taken from the workspace's
+        // creation date, which would pass to the new owner.
+        await joinDatesOf(org);
+        // Only if the caller still owns it, so two transfers at once can't both go through.
+        const { modifiedCount } = await OrganizationModel.updateOne(
+          { _id: org._id, ownerId: org.ownerId },
+          { $set: { ownerId: target } },
+        );
+        if (modifiedCount === 0) throw forbidden("Only the workspace owner can do that");
         return reloadOrg(ctx, org._id);
       },
     }),

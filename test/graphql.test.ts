@@ -1853,3 +1853,86 @@ describe("project dashboard", () => {
     expect((await run(bob, DASHBOARD, { p: project })).project).toBeNull();
   });
 });
+
+describe("transferring workspace ownership", () => {
+  const TRANSFER = `mutation ($o: ID!, $u: ID!) {
+    transferWorkspaceOwnership(workspaceId: $o, userId: $u) {
+      viewerIsOwner
+      owner { name }
+      members { name }
+      memberships { joinedAt user { name } }
+    }
+  }`;
+  const ADD_BOB = `mutation ($o: ID!) { addWorkspaceMember(workspaceId: $o, email: "bob@example.com") { id } }`;
+
+  it("makes another member the owner and keeps the old owner as a member", async () => {
+    const org = await orgOf(ann);
+    await run(ann, ADD_BOB, { o: org });
+    const MEMBERSHIPS = `query ($o: ID!) { workspace(id: $o) { memberships { joinedAt user { name } } } }`;
+    const before = (await run(ann, MEMBERSHIPS, { o: org })).workspace.memberships;
+
+    const { transferWorkspaceOwnership: w } = await run(ann, TRANSFER, { o: org, u: bob });
+    expect(w.viewerIsOwner).toBe(false);
+    expect(w.owner).toEqual({ name: "Bob" });
+    expect(w.members.map((m: { name: string }) => m.name)).toEqual(["Ann", "Bob"]);
+    // Join dates stay as they were.
+    expect(w.memberships).toEqual(before);
+
+    // Now Bob has the owner's rights and Ann doesn't.
+    const RENAME = `mutation ($o: ID!) { renameWorkspace(id: $o, name: "Team") { name } }`;
+    expect(await errorCode(run(ann, RENAME, { o: org }))).toBe("FORBIDDEN");
+    expect((await run(bob, RENAME, { o: org })).renameWorkspace.name).toBe("Team");
+    // Ann can leave now; the new owner can't.
+    expect(
+      await errorCode(
+        run(
+          bob,
+          `mutation ($o: ID!, $u: ID!) { removeWorkspaceMember(workspaceId: $o, userId: $u) { id } }`,
+          {
+            o: org,
+            u: bob,
+          },
+        ),
+      ),
+    ).toBe("FORBIDDEN");
+    await run(
+      ann,
+      `mutation ($o: ID!, $u: ID!) { removeWorkspaceMember(workspaceId: $o, userId: $u) { id } }`,
+      {
+        o: org,
+        u: ann,
+      },
+    );
+  });
+
+  it("keeps the old owner's join date on workspaces from before join dates", async () => {
+    const org = await orgOf(ann);
+    await run(ann, ADD_BOB, { o: org });
+    await OrganizationModel.updateOne({ _id: org }, { $unset: { memberSince: 1 } });
+    const { createdAt } = await OrganizationModel.findById(org)
+      .lean<{ createdAt: Date }>()
+      .orFail();
+
+    const { transferWorkspaceOwnership: w } = await run(ann, TRANSFER, { o: org, u: bob });
+    const joined = Object.fromEntries(
+      w.memberships.map((m: { joinedAt: string; user: { name: string } }) => [
+        m.user.name,
+        m.joinedAt,
+      ]),
+    );
+    expect(joined.Ann).toBe(createdAt.toISOString());
+    expect(joined.Bob).not.toBe(createdAt.toISOString());
+  });
+
+  it("is for the owner only, to a current member other than themselves", async () => {
+    const org = await orgOf(ann);
+    expect(await errorCode(run(ann, TRANSFER, { o: org, u: bob }))).toBe("NOT_FOUND");
+    expect(await errorCode(run(ann, TRANSFER, { o: org, u: ann }))).toBe("BAD_USER_INPUT");
+    await run(ann, ADD_BOB, { o: org });
+    expect(await errorCode(run(bob, TRANSFER, { o: org, u: bob }))).toBe("FORBIDDEN");
+    expect(
+      (await run(ann, `query ($o: ID!) { workspace(id: $o) { owner { name } } }`, { o: org }))
+        .workspace.owner,
+    ).toEqual({ name: "Ann" });
+  });
+});

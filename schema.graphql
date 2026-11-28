@@ -307,6 +307,11 @@ type Mutation {
   Reorder a list's active cards once, for everyone. Cards can still be dragged afterwards. Not recorded in the cards' activity, like other reordering.
   """
   sortList(by: CardSort!, id: ID!): List!
+
+  """
+  Make another member the owner. Owner only. The previous owner stays on as a member.
+  """
+  transferWorkspaceOwnership(userId: ID!, workspaceId: ID!): Workspace!
   updateBoard(background: String, id: ID!, title: String): Board!
   updateCard(assigneeIds: [ID!], description: String, dueDate: String, id: ID!, priority: Priority, tagIds: [ID!], title: String): Card!
 
