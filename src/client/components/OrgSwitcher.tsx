@@ -4,6 +4,7 @@ import { useMutation, useQuery } from "@apollo/client/react";
 import AddIcon from "@mui/icons-material/Add";
 import CheckIcon from "@mui/icons-material/Check";
 import ExpandMoreIcon from "@mui/icons-material/ExpandMore";
+import StarIcon from "@mui/icons-material/Star";
 import Button from "@mui/material/Button";
 import Divider from "@mui/material/Divider";
 import ListItemIcon from "@mui/material/ListItemIcon";
@@ -18,6 +19,7 @@ import { useCurrentOrg } from "../current-org";
 import { errorMessage, useNotify } from "../notify";
 import { CreateWorkspaceMutation, WorkspacesQuery } from "../operations";
 import { NameDialog } from "./NameDialog";
+import { STARRED_SX } from "./FavoriteButton";
 
 /** Top-bar button showing the current organization, with a menu to switch or create one. */
 export function OrgSwitcher() {
@@ -33,7 +35,10 @@ export function OrgSwitcher() {
     refetchQueries: [WorkspacesQuery],
   });
 
-  const orgs = data?.workspaces ?? [];
+  // Starred workspaces first; otherwise the API's order (oldest first).
+  const orgs = [...(data?.workspaces ?? [])].sort(
+    (a, b) => Number(b.viewerFavorite) - Number(a.viewerFavorite),
+  );
   const current = orgs.find((o) => o.id === orgId);
 
   return (
@@ -71,7 +76,17 @@ export function OrgSwitcher() {
             }}
           >
             <ListItemIcon>{o.id === orgId && <CheckIcon fontSize="small" />}</ListItemIcon>
-            <ListItemText primary={o.name} secondary={o.viewerIsOwner ? "Owner" : "Member"} />
+            <ListItemText
+              primary={
+                <span style={{ display: "inline-flex", alignItems: "center", gap: 4 }}>
+                  {o.name}
+                  {o.viewerFavorite && (
+                    <StarIcon titleAccess="Favorite" sx={{ fontSize: 16, ...STARRED_SX }} />
+                  )}
+                </span>
+              }
+              secondary={o.viewerIsOwner ? "Owner" : "Member"}
+            />
           </MenuItem>
         ))}
         <Divider />

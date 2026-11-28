@@ -34,6 +34,8 @@ import { ConfirmDelete } from "./ConfirmDelete";
 import { EditableTitle } from "./EditableTitle";
 import { NotFound, PageContainer } from "./OrgPages";
 import { PageLoading } from "./PageLoading";
+import { FavoriteButton } from "./FavoriteButton";
+import { useToggleWorkspaceFavorite } from "../favorites";
 import { MemberBadges } from "./MemberBadges";
 import { formatDate } from "@/lib/format-date";
 
@@ -70,6 +72,7 @@ export function OrgSettings({ orgId }: { orgId: string }) {
     update: (cache) => forgetBoardAudiences(cache, { assignees: true }),
   });
   const [renameOrg] = useMutation(RenameWorkspaceMutation);
+  const toggleFavorite = useToggleWorkspaceFavorite();
   // Leaving or deleting changes which organizations you have, so refresh that list.
   const [leaveOrg, { loading: leaving }] = useMutation(RemoveWorkspaceMemberMutation, {
     update: (cache) => forgetBoardAudiences(cache, { assignees: true }),
@@ -109,7 +112,7 @@ export function OrgSettings({ orgId }: { orgId: string }) {
   return (
     <PageContainer>
       <Typography color="text.secondary">Workspace Settings</Typography>
-      <Box sx={{ mb: 3, ml: -0.75 }}>
+      <Box sx={{ mb: 3, ml: -0.75, display: "flex", alignItems: "center", gap: 0.5 }}>
         {org.viewerIsOwner ? (
           <EditableTitle
             value={org.name}
@@ -129,6 +132,12 @@ export function OrgSettings({ orgId }: { orgId: string }) {
             {org.name}
           </Typography>
         )}
+        <FavoriteButton
+          favorite={org.viewerFavorite}
+          name={org.name}
+          onToggle={() => toggleFavorite(org)}
+          sx={{ color: "text.secondary", fontSize: 22, flexShrink: 0 }}
+        />
       </Box>
 
       <Section title={`Members (${org.members.length})`}>

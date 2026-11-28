@@ -22,9 +22,71 @@ import { BOARD_BACKGROUNDS } from "../colors";
 import { errorMessage, useNotify } from "../notify";
 import { CreateBoardMutation } from "../operations";
 import { ColorSwatches } from "./ColorSwatches";
+import { FavoriteButton } from "./FavoriteButton";
+import { useToggleBoardFavorite } from "../favorites";
 
-/** A board tile: its title, and optionally a few short lines of context under it. */
-type Tile = { id: string; title: string; background: string; caption?: string[] };
+/**
+ * A board tile: its title, and optionally a few short lines of context under it. With
+ * `viewerFavorite` (boards from the API have it), the tile gets a star to favorite the board.
+ */
+type Tile = {
+  id: string;
+  title: string;
+  background: string;
+  caption?: string[];
+  viewerFavorite?: boolean;
+};
+
+/**
+ * A tile (a link) with a favorite star in its top-right corner. The star is its own button
+ * beside the link, not inside it, so it never opens the tile. It shows on hover and keyboard
+ * focus, always on touch screens, and always once starred.
+ */
+export function StarredTile({
+  favorite,
+  name,
+  onToggle,
+  starColor,
+  children,
+}: {
+  favorite: boolean;
+  name: string;
+  onToggle: () => void;
+  /** The outline star's color: white on a colored tile, grey on a white one. */
+  starColor: string;
+  children: ReactNode;
+}) {
+  return (
+    <Box
+      sx={{
+        position: "relative",
+        // One column that can shrink to the grid cell, so a long name can't widen the tile.
+        display: "grid",
+        gridTemplateColumns: "minmax(0, 1fr)",
+        minWidth: 0,
+        "&:hover .favorite-star, &:focus-within .favorite-star": { opacity: 1 },
+      }}
+    >
+      {children}
+      <FavoriteButton
+        favorite={favorite}
+        name={name}
+        onToggle={onToggle}
+        sx={{
+          position: "absolute",
+          top: 4,
+          right: 4,
+          color: starColor,
+          fontSize: 20,
+          opacity: favorite ? 1 : 0,
+          transition: "opacity 120ms",
+          "@media (hover: none)": { opacity: 1 },
+        }}
+        className="favorite-star"
+      />
+    </Box>
+  );
+}
 
 export const tileSx = {
   height: { xs: 80, sm: 96 },
@@ -87,54 +149,72 @@ export function BoardTiles({
   projectId?: string;
 }) {
   const [open, setOpen] = useState(false);
+  const toggleFavorite = useToggleBoardFavorite();
   return (
     <TileGrid>
       {loading
         ? [0, 1, 2].map((i) => (
             <Skeleton key={i} variant="rounded" sx={{ height: tileSx.height }} />
           ))
-        : boards.map((b) => (
-            <ButtonBase
-              key={b.id}
-              component={Link}
-              href={`/b/${b.id}`}
-              sx={{
-                ...tileSx,
-                // With a caption, grow past the usual height rather than overlap the title.
-                ...(b.caption?.length && { height: "auto", minHeight: tileSx.height, gap: 1 }),
-                flexDirection: "column",
-                justifyContent: "space-between",
-                alignItems: "stretch",
-                bgcolor: b.background,
-                color: "#fff",
-                "&:hover": { filter: "brightness(0.92)" },
-              }}
-            >
-              <Typography
+        : boards.map((b) => {
+            const tile = (
+              <ButtonBase
+                key={b.id}
+                component={Link}
+                href={`/b/${b.id}`}
                 sx={{
-                  fontWeight: 700,
-                  textAlign: "left",
-                  overflowWrap: "anywhere",
-                  // Long titles stop at two lines (one with a caption) so they stay inside the tile.
-                  display: "-webkit-box",
-                  WebkitLineClamp: b.caption?.length ? 1 : 2,
-                  WebkitBoxOrient: "vertical",
-                  overflow: "hidden",
+                  ...tileSx,
+                  // With a caption, grow past the usual height rather than overlap the title.
+                  ...(b.caption?.length && { height: "auto", minHeight: tileSx.height, gap: 1 }),
+                  flexDirection: "column",
+                  justifyContent: "space-between",
+                  alignItems: "stretch",
+                  bgcolor: b.background,
+                  color: "#fff",
+                  "&:hover": { filter: "brightness(0.92)" },
                 }}
               >
-                {b.title}
-              </Typography>
-              {b.caption && b.caption.length > 0 && (
-                <Box sx={{ textAlign: "left", opacity: 0.9, minWidth: 0 }}>
-                  {b.caption.map((line) => (
-                    <Typography key={line} variant="caption" noWrap component="p">
-                      {line}
-                    </Typography>
-                  ))}
-                </Box>
-              )}
-            </ButtonBase>
-          ))}
+                <Typography
+                  sx={{
+                    fontWeight: 700,
+                    textAlign: "left",
+                    overflowWrap: "anywhere",
+                    // Long titles stop at two lines (one with a caption) so they stay inside the tile.
+                    display: "-webkit-box",
+                    WebkitLineClamp: b.caption?.length ? 1 : 2,
+                    WebkitBoxOrient: "vertical",
+                    overflow: "hidden",
+                    // Room for the star in the corner.
+                    pr: b.viewerFavorite !== undefined ? 4.5 : 0,
+                  }}
+                >
+                  {b.title}
+                </Typography>
+                {b.caption && b.caption.length > 0 && (
+                  <Box sx={{ textAlign: "left", opacity: 0.9, minWidth: 0 }}>
+                    {b.caption.map((line) => (
+                      <Typography key={line} variant="caption" noWrap component="p">
+                        {line}
+                      </Typography>
+                    ))}
+                  </Box>
+                )}
+              </ButtonBase>
+            );
+            return b.viewerFavorite === undefined ? (
+              tile
+            ) : (
+              <StarredTile
+                key={b.id}
+                favorite={b.viewerFavorite}
+                name={b.title}
+                starColor="#fff"
+                onToggle={() => toggleFavorite({ id: b.id, viewerFavorite: !!b.viewerFavorite })}
+              >
+                {tile}
+              </StarredTile>
+            );
+          })}
       {projectId && <AddTile label="Create New Board" onClick={() => setOpen(true)} />}
       {open && projectId && (
         <CreateBoardDialog projectId={projectId} onClose={() => setOpen(false)} />

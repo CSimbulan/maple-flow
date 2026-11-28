@@ -31,7 +31,8 @@ import { dueBucket, type DueBucket } from "@/lib/due-buckets";
 import { formatDate } from "@/lib/format-date";
 import { HomeQuery } from "../operations";
 import { ActivityChart } from "./ActivityChart";
-import { BoardTiles, TileGrid, tileSx } from "./BoardTiles";
+import { BoardTiles, StarredTile, TileGrid, tileSx } from "./BoardTiles";
+import { useToggleWorkspaceFavorite } from "../favorites";
 import { PageContainer, plural } from "./OrgPages";
 import { PageLoading } from "./PageLoading";
 import { PriorityIcon } from "./PriorityIcon";
@@ -63,6 +64,7 @@ export function HomePage() {
     }
   };
   const [assignedSort, setAssignedSort] = useState(readAssignedSort);
+  const toggleWorkspaceFavorite = useToggleWorkspaceFavorite();
   const chooseAssignedSort = (sort: AssignedSort) => {
     setAssignedSort(sort);
     try {
@@ -91,6 +93,12 @@ export function HomePage() {
     if (bucket === "today") counts.today++;
     if (bucket === "today" || bucket === "week") counts.week++;
   }
+  // Favorites keep their starred order; workspace tiles take their counts from `workspaces`.
+  const workspacesById = new Map(data.workspaces.map((w) => [w.id, w]));
+  const favoriteWorkspaces = (me?.favoriteWorkspaces ?? []).flatMap(
+    (w) => workspacesById.get(w.id) ?? [],
+  );
+  const favoriteBoards = me?.favoriteBoards ?? [];
   const shownCards = data.assignedCards.filter((card) =>
     matchesFilter(dueBucket(card.dueDate, today), assignedFilter),
   );
@@ -148,43 +156,33 @@ export function HomePage() {
         </Paper>
       </Box>
 
+      {(favoriteWorkspaces.length > 0 || favoriteBoards.length > 0) && (
+        <Section title="Favorites">
+          <Stack spacing={2}>
+            {favoriteWorkspaces.length > 0 && (
+              <TileGrid>
+                {favoriteWorkspaces.map((w) => (
+                  <WorkspaceTile
+                    key={w.id}
+                    workspace={w}
+                    onToggleFavorite={() => toggleWorkspaceFavorite(w)}
+                  />
+                ))}
+              </TileGrid>
+            )}
+            {favoriteBoards.length > 0 && <BoardTiles boards={favoriteBoards} />}
+          </Stack>
+        </Section>
+      )}
+
       <Section title="Workspaces">
         <TileGrid>
           {data.workspaces.map((w) => (
-            <ButtonBase
+            <WorkspaceTile
               key={w.id}
-              component={Link}
-              href={`/w/${w.id}`}
-              sx={{
-                ...tileSx,
-                // Grow on narrow screens so the caption can wrap instead of being cut off.
-                height: "auto",
-                minHeight: tileSx.height,
-                gap: 1,
-                flexDirection: "column",
-                justifyContent: "space-between",
-                alignItems: "flex-start",
-                border: 1,
-                borderColor: "divider",
-                bgcolor: "background.paper",
-                "&:hover": { borderColor: "primary.main", bgcolor: BRAND.warmWhite },
-              }}
-            >
-              <Stack
-                direction="row"
-                spacing={1}
-                sx={{ alignItems: "center", minWidth: 0, width: "100%" }}
-              >
-                <WorkspacesOutlinedIcon fontSize="small" color="primary" />
-                <Typography noWrap sx={{ fontWeight: 700, textAlign: "left" }}>
-                  {w.name}
-                </Typography>
-              </Stack>
-              <Typography variant="caption" color="text.secondary" sx={{ textAlign: "left" }}>
-                {w.viewerIsOwner ? "Owner · " : ""}
-                {plural(w.members.length, "member")} · {plural(w.projects.length, "project")}
-              </Typography>
-            </ButtonBase>
+              workspace={w}
+              onToggleFavorite={() => toggleWorkspaceFavorite(w)}
+            />
           ))}
         </TileGrid>
       </Section>
@@ -243,6 +241,61 @@ export function HomePage() {
         </Section>
       )}
     </PageContainer>
+  );
+}
+
+type HomeWorkspace = HomeData["workspaces"][number];
+
+/** A workspace as a tile: its name, your role and its size, with a star to favorite it. */
+function WorkspaceTile({
+  workspace: w,
+  onToggleFavorite,
+}: {
+  workspace: HomeWorkspace;
+  onToggleFavorite: () => void;
+}) {
+  return (
+    <StarredTile
+      favorite={w.viewerFavorite}
+      name={w.name}
+      onToggle={onToggleFavorite}
+      starColor="text.secondary"
+    >
+      <ButtonBase
+        component={Link}
+        href={`/w/${w.id}`}
+        sx={{
+          ...tileSx,
+          // Grow on narrow screens so the caption can wrap instead of being cut off.
+          height: "auto",
+          minHeight: tileSx.height,
+          gap: 1,
+          flexDirection: "column",
+          justifyContent: "space-between",
+          alignItems: "flex-start",
+          border: 1,
+          borderColor: "divider",
+          bgcolor: "background.paper",
+          "&:hover": { borderColor: "primary.main", bgcolor: BRAND.warmWhite },
+        }}
+      >
+        <Stack
+          direction="row"
+          spacing={1}
+          // Room on the right for the star.
+          sx={{ alignItems: "center", minWidth: 0, width: "100%", pr: 4.5 }}
+        >
+          <WorkspacesOutlinedIcon fontSize="small" color="primary" />
+          <Typography noWrap sx={{ fontWeight: 700, textAlign: "left", minWidth: 0 }}>
+            {w.name}
+          </Typography>
+        </Stack>
+        <Typography variant="caption" color="text.secondary" sx={{ textAlign: "left" }}>
+          {w.viewerIsOwner ? "Owner · " : ""}
+          {plural(w.members.length, "member")} · {plural(w.projects.length, "project")}
+        </Typography>
+      </ButtonBase>
+    </StarredTile>
   );
 }
 
