@@ -2,6 +2,7 @@
 
 import CheckCircleIcon from "@mui/icons-material/CheckCircle";
 import LinkOffIcon from "@mui/icons-material/LinkOff";
+import LockOutlinedIcon from "@mui/icons-material/LockOutlined";
 import RadioButtonUncheckedIcon from "@mui/icons-material/RadioButtonUnchecked";
 import Alert from "@mui/material/Alert";
 import Button from "@mui/material/Button";
@@ -11,6 +12,7 @@ import { useState, useTransition } from "react";
 import { linkProviderAction, unlinkProviderAction } from "@/app/auth-actions";
 import { blueContainedSx } from "../buttons";
 import { ConfirmDelete } from "./ConfirmDelete";
+import { ProviderIcon } from "./ProviderIcon";
 
 export type ProviderState = {
   id: string;
@@ -75,7 +77,12 @@ export function SignInMethods({
           sx={{ alignItems: "center", minHeight: 32 }}
         >
           <StatusIcon status={p.status} />
-          <Typography sx={{ minWidth: 72, fontWeight: 600 }}>{p.name}</Typography>
+          <Typography
+            sx={{ minWidth: 92, fontWeight: 600, display: "flex", alignItems: "center", gap: 1 }}
+          >
+            <ProviderIcon id={p.id} fontSize="small" />
+            {p.name}
+          </Typography>
           <Typography variant="body2" color="text.secondary" sx={{ flexGrow: 1 }}>
             {NOTES[p.status]}
             {p.status === "linked" && p.linkedEmail ? ` · ${p.linkedEmail}` : ""}
@@ -115,7 +122,12 @@ export function SignInMethods({
       ))}
       <Stack direction="row" spacing={1.5} sx={{ alignItems: "center", minHeight: 32 }}>
         <StatusIcon status={hasPassword ? "set" : "unset"} />
-        <Typography sx={{ minWidth: 72, fontWeight: 600 }}>Password</Typography>
+        <Typography
+          sx={{ minWidth: 92, fontWeight: 600, display: "flex", alignItems: "center", gap: 1 }}
+        >
+          <LockOutlinedIcon fontSize="small" aria-hidden />
+          Password
+        </Typography>
         <Typography variant="body2" color="text.secondary">
           {hasPassword ? "Set" : "Not set: add one below"}
         </Typography>

@@ -4,11 +4,11 @@ import Divider from "@mui/material/Divider";
 import Stack from "@mui/material/Stack";
 import TextField from "@mui/material/TextField";
 import type { Metadata } from "next";
-import { AuthError } from "next-auth";
 import { redirect } from "next/navigation";
 import { AuthCard, AuthLink, AuthLinks } from "@/client/components/AuthCard";
 import { PasswordSignInForm } from "@/client/components/AuthForms";
-import { auth, devLoginEnabled, oauthProviders, signIn } from "@/server/auth/config";
+import { auth, devLoginEnabled, oauthProviders } from "@/server/auth/config";
+import { OAuthButtons, signInWith } from "../oauth-buttons";
 
 export const metadata: Metadata = { title: "Sign In · Maple Flow" };
 
@@ -19,17 +19,6 @@ const ERRORS: Record<string, string> = {
   OAuthAccountNotLinked: "That email is already linked to another sign-in method.",
   AccessDenied: "Sign-in was cancelled or isn't allowed.",
 };
-
-async function signInWith(provider: string, options: Record<string, unknown> = {}) {
-  "use server";
-  try {
-    await signIn(provider, { ...options, redirectTo: "/" });
-  } catch (err) {
-    // signIn signals success by throwing a redirect; only handle real auth failures here.
-    if (err instanceof AuthError) redirect(`/signin?error=${err.type}`);
-    throw err;
-  }
-}
 
 export default async function SignInPage({
   searchParams,
@@ -50,18 +39,7 @@ export default async function SignInPage({
         </Alert>
       )}
 
-      {oauthProviders.length > 0 && (
-        <Stack spacing={1.5}>
-          {oauthProviders.map((p) => (
-            <form key={p.id} action={signInWith.bind(null, p.id, {})}>
-              <Button type="submit" variant="outlined" fullWidth size="large">
-                Continue with {p.name}
-              </Button>
-            </form>
-          ))}
-        </Stack>
-      )}
-      {oauthProviders.length > 0 && <Divider>or</Divider>}
+      <OAuthButtons />
 
       <PasswordSignInForm />
       <AuthLinks>
