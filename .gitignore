@@ -47,3 +47,5 @@ next-env.d.ts
 
 # local session notes (context/sessions.md)
 /context/
+# local guides (docs/DEPLOYMENT.md), kept out of the repository
+/docs/

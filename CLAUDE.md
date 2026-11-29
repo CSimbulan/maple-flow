@@ -270,7 +270,7 @@ The owner's choices; follow them in new UI and ask before departing from them.
 ## Deployment
 
 - Vercel + a production Atlas database + Brevo + a custom domain; the owner's step-by-step guide
-  is `docs/DEPLOYMENT.md`. Vercel deploys `master` to production and each PR to a preview (with
+  is `docs/DEPLOYMENT.md`, kept locally only (git-ignored, like `context/`). Vercel deploys `master` to production and each PR to a preview (with
   its own `maple-flow-preview` database).
 - `missingProductionEnv()` (`src/server/env.ts`) lists unset `MONGODB_URI`, `AUTH_SECRET`,
   `AUTH_URL` (not on Vercel previews), `BREVO_API_KEY`, `EMAIL_FROM`, `CONTACT_EMAIL` in

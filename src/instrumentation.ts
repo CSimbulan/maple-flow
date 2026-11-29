@@ -8,7 +8,7 @@ export async function register() {
   if (missing.length > 0) {
     console.error(
       `[maple-flow] Missing production settings: ${missing.join(", ")}. ` +
-        "Set them in the host's environment variables (see docs/DEPLOYMENT.md).",
+        "Set them in the host's environment variables.",
     );
   }
 }
