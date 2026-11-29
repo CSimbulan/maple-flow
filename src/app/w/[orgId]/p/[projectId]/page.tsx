@@ -7,8 +7,8 @@ export default async function Project({
 }: {
   params: Promise<{ orgId: string; projectId: string }>;
 }) {
-  const user = await requireUser();
   const { orgId, projectId } = await params;
+  const user = await requireUser(`/w/${orgId}/p/${projectId}`);
   return (
     <AppShell user={user} orgId={orgId}>
       <ProjectPage projectId={projectId} />

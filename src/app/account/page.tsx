@@ -33,7 +33,7 @@ export default async function AccountPage({
 }: {
   searchParams: Promise<{ saved?: string; linked?: string; error?: string; provider?: string }>;
 }) {
-  const sessionUser = await requireUser();
+  const sessionUser = await requireUser("/account");
   await connectDb();
   const user = await UserModel.findById(sessionUser.id).lean<UserDoc>();
   if (!user) return null;

@@ -124,6 +124,12 @@ reported, never thrown, so sign-up still works.
   provider (`allowOAuthSignIn`) unless the sign-in is a Link started on the Account page: the
   `mf-link` cookie carries a token whose hash is in `linkRequest` (10 minutes, single use), and
   a Link that comes back with another account's email is refused rather than switching accounts.
+- **Wrong passwords**: `checkPassword` counts failures per email in `SignInFailure` (TTL); after
+  `SIGN_IN_LIMIT` (10 in 15 minutes, counted for unknown emails too) it throws
+  `TooManySignInAttempts` until the window ends. A right password or a reset clears it.
+- **Back to the page after sign-in**: pages call `requireUser(ownPath)`, which redirects to
+  `/signin?next=…`; Sign In passes `next` to every method. Only same-site paths pass
+  `safeReturnPath` (`src/lib/return-path.ts`).
 - Emailed links store only a SHA-256 of their token (`EmailToken`, TTL-expired, one per user and
   kind, at most one email a minute). `email.ts` sends through Brevo; without `BREVO_API_KEY` it
   logs the email and keeps it in an in-memory outbox (on `globalThis`), which tests and the

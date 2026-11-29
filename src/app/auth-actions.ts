@@ -5,6 +5,7 @@ import { revalidatePath } from "next/cache";
 import { cookies, headers } from "next/headers";
 import {
   AccountError,
+  TooManySignInAttempts,
   changePassword,
   chooseAvatar,
   requestPasswordEmail,
@@ -16,8 +17,9 @@ import {
   unlinkProvider,
   updateName,
 } from "@/server/auth/accounts";
+import { safeReturnPath } from "@/lib/return-path";
 import { LINK_COOKIE } from "@/server/auth/link-cookie";
-import { auth, signIn } from "@/server/auth/config";
+import { auth, signIn, TOO_MANY_ATTEMPTS } from "@/server/auth/config";
 
 // Server actions for the sign-in, sign-up, password and Account pages. Each returns a FormState
 // for useActionState; success usually ends in a redirect (thrown by signIn) instead.
@@ -63,13 +65,20 @@ const kept = (formData: FormData, names: string[]) =>
  */
 function failure(err: unknown, values?: Record<string, string>): FormState {
   if (err instanceof AccountError) return { error: err.message, values };
+  if (err instanceof AuthError && (err as { code?: string }).code === TOO_MANY_ATTEMPTS) {
+    return { error: new TooManySignInAttempts().message, values };
+  }
   if (err instanceof AuthError) return { error: "Wrong email or password.", values };
   throw err;
 }
 
 export async function signInWithPassword(_prev: FormState, formData: FormData): Promise<FormState> {
   try {
-    await passwordSignIn(field(formData, "email"), field(formData, "password"));
+    await passwordSignIn(
+      field(formData, "email"),
+      field(formData, "password"),
+      safeReturnPath(field(formData, "next")) ?? "/",
+    );
   } catch (err) {
     return failure(err, kept(formData, ["email"]));
   }

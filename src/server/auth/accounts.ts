@@ -4,6 +4,7 @@ import { connectDb } from "../db/connect";
 import {
   AVATAR_PROVIDERS,
   EmailTokenModel,
+  SignInFailureModel,
   UserModel,
   isEmailVerified,
   linkedAccountKey,
@@ -219,6 +220,8 @@ export async function resetPassword(token: string, password: unknown): Promise<s
   if (user.emailVerifiedAt === null) {
     await UserModel.updateOne({ _id: userId }, { $set: { emailVerifiedAt: new Date() } });
   }
+  // A reset is the way out of too many wrong passwords (TooManySignInAttempts says so).
+  await SignInFailureModel.deleteOne({ email: user.email });
   return user.email;
 }
 
@@ -269,16 +272,68 @@ export async function updateName(userId: string, name: unknown) {
 let dummyHash: Promise<string> | null = null;
 
 /** The account for an email-and-password sign-in, or null if either is wrong. */
+/** Wrong passwords allowed for one email in a window, before sign-in pauses until it ends. */
+export const SIGN_IN_LIMIT = { failures: 10, windowMs: 15 * 60 * 1000 };
+
+/** Too many wrong passwords for this email lately: no password is checked until the window ends. */
+export class TooManySignInAttempts extends AccountError {
+  constructor() {
+    super(
+      "Too many wrong passwords for this email. Wait 15 minutes and try again, or reset your password.",
+    );
+  }
+}
+
+/**
+ * The user whose email and password these are, or null. After SIGN_IN_LIMIT wrong passwords for
+ * an email (counted whether or not it has an account, so this doesn't reveal which do), throws
+ * TooManySignInAttempts until the window ends, so passwords can't be guessed at speed. A right
+ * password clears the count.
+ */
 export async function checkPassword(email: unknown, password: unknown): Promise<UserDoc | null> {
   const parsedEmail = emailSchema.safeParse(email);
   if (!parsedEmail.success || typeof password !== "string" || password.length > 128) return null;
   await connectDb();
+  const now = new Date();
+  const failures = await SignInFailureModel.findOne({
+    email: parsedEmail.data,
+    expiresAt: { $gt: now },
+  }).lean();
+  if (failures && failures.count >= SIGN_IN_LIMIT.failures) throw new TooManySignInAttempts();
+
   const user = await UserModel.findOne({ email: parsedEmail.data }).lean<UserDoc>();
-  if (!user?.passwordHash) {
-    await verifyPassword(password, await (dummyHash ??= hashPassword("not a real password")));
-    return null;
+  const ok = user?.passwordHash
+    ? await verifyPassword(password, user.passwordHash)
+    : // No password to check: take as long as a real check anyway.
+      (await verifyPassword(password, await (dummyHash ??= hashPassword("not a real password"))),
+      false);
+  if (ok) {
+    await SignInFailureModel.deleteOne({ email: parsedEmail.data });
+    return user;
   }
-  return (await verifyPassword(password, user.passwordHash)) ? user : null;
+  await recordSignInFailure(parsedEmail.data, now);
+  return null;
+}
+
+async function recordSignInFailure(email: string, now: Date) {
+  const expiresAt = new Date(now.getTime() + SIGN_IN_LIMIT.windowMs);
+  // A window that has ended starts over; otherwise this counts toward the current one.
+  const restarted = await SignInFailureModel.updateOne(
+    { email, expiresAt: { $lte: now } },
+    { $set: { count: 1, expiresAt } },
+  );
+  if (restarted.matchedCount > 0) return;
+  try {
+    await SignInFailureModel.updateOne(
+      { email },
+      { $inc: { count: 1 }, $setOnInsert: { expiresAt } },
+      { upsert: true },
+    );
+  } catch (err) {
+    // Two failures at once both tried to create it: count this one on the one that won.
+    if ((err as { code?: number }).code !== 11000) throw err;
+    await SignInFailureModel.updateOne({ email }, { $inc: { count: 1 } });
+  }
 }
 
 /** What a session token carries about the user, to notice sign-outs and confirmations. */

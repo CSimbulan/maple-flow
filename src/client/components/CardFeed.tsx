@@ -11,7 +11,7 @@ import Switch from "@mui/material/Switch";
 import TextField from "@mui/material/TextField";
 import Typography from "@mui/material/Typography";
 import { blue, green } from "@mui/material/colors";
-import { useState, type KeyboardEvent } from "react";
+import { useEffect, useState, type KeyboardEvent } from "react";
 import type { ActivityFieldsFragment, CommentFieldsFragment } from "@/gql/graphql";
 import { readFeedPrefs, writeFeedPrefs, type FeedPrefs } from "../feed-prefs";
 import { activityGroupText, groupActivity } from "../activity-text";
@@ -56,7 +56,14 @@ const isSubmitKey = (e: KeyboardEvent) => e.key === "Enter" && (e.ctrlKey || e.m
  * A card's comments and activity in one feed. Both show by default; each can be switched off
  * and the order flipped, and those choices are remembered.
  */
-export function CardFeed({ cardId }: { cardId: string }) {
+export function CardFeed({
+  cardId,
+  onDraftChange,
+}: {
+  cardId: string;
+  /** Told whether an unposted comment is typed, so closing the card can ask first. */
+  onDraftChange?: (hasDraft: boolean) => void;
+}) {
   const notify = useNotify();
   // Remembered in this browser, so the next card opens the same way. The dialog only ever
   // renders in the browser (it opens on a click), so reading storage here can't mismatch SSR.
@@ -68,6 +75,8 @@ export function CardFeed({ cardId }: { cardId: string }) {
     writeFeedPrefs(next);
   };
   const [draft, setDraft] = useState("");
+  const hasDraft = draft.trim() !== "";
+  useEffect(() => onDraftChange?.(hasDraft), [hasDraft, onDraftChange]);
   const { data, loading } = useQuery(CardFeedQuery, {
     variables: { id: cardId },
     // Card edits add activity, so fetch fresh entries each time the card is opened.

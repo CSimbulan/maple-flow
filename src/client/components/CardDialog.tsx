@@ -67,6 +67,22 @@ export function CardDialog({
   const [archiveCard, { loading: archiving }] = useMutation(ArchiveCardMutation);
   const [deleteCard, deleting] = useDeleteCard();
   const [confirmDelete, setConfirmDelete] = useState(false);
+  // Escape, a click outside and Cancel ask first when something hasn't been saved.
+  const [initial] = useState(() => ({ title, description, tagIds, dueDate, priority, assignees }));
+  const [hasCommentDraft, setHasCommentDraft] = useState(false);
+  const [confirmDiscard, setConfirmDiscard] = useState(false);
+  const changed =
+    title !== initial.title ||
+    description !== initial.description ||
+    dueDate !== initial.dueDate ||
+    priority !== initial.priority ||
+    !sameIds(tagIds, initial.tagIds) ||
+    !sameIds(
+      assignees.map((a) => a.id),
+      initial.assignees.map((a) => a.id),
+    ) ||
+    hasCommentDraft;
+  const requestClose = () => (changed ? setConfirmDiscard(true) : onClose());
 
   async function save(e: FormEvent) {
     e.preventDefault();
@@ -102,7 +118,7 @@ export function CardDialog({
     setTagIds((cur) => (cur.includes(id) ? cur.filter((x) => x !== id) : [...cur, id]));
 
   return (
-    <Dialog open onClose={onClose} fullWidth maxWidth="sm" fullScreen={isPhone}>
+    <Dialog open onClose={requestClose} fullWidth maxWidth="sm" fullScreen={isPhone}>
       {/* Column layout so that, full screen on phones, the actions sit at the bottom. */}
       <form
         onSubmit={save}
@@ -212,7 +228,7 @@ export function CardDialog({
               fullWidth
             />
             {/* Only saved cards have comments and activity. */}
-            {card && <CardFeed cardId={card.id} />}
+            {card && <CardFeed cardId={card.id} onDraftChange={setHasCommentDraft} />}
           </Stack>
         </DialogContent>
         <DialogActions sx={{ justifyContent: card ? "space-between" : "flex-end", px: 3, pb: 2 }}>
@@ -246,7 +262,7 @@ export function CardDialog({
             </Stack>
           )}
           <Stack direction="row" spacing={1}>
-            <Button variant="outlined" onClick={onClose} sx={blueOutlinedSx}>
+            <Button variant="outlined" onClick={requestClose} sx={blueOutlinedSx}>
               Cancel
             </Button>
             <Button
@@ -260,6 +276,17 @@ export function CardDialog({
           </Stack>
         </DialogActions>
       </form>
+      <ConfirmDelete
+        open={confirmDiscard}
+        title="Discard Changes?"
+        confirmLabel="Discard"
+        onClose={() => setConfirmDiscard(false)}
+        onConfirm={onClose}
+      >
+        {card
+          ? "Your changes to this card haven't been saved. Discard them?"
+          : "This card hasn't been added yet. Discard it?"}
+      </ConfirmDelete>
       {card && (
         <ConfirmDelete
           open={confirmDelete}
@@ -277,6 +304,10 @@ export function CardDialog({
     </Dialog>
   );
 }
+
+/** Whether two lists hold the same ids, in any order. */
+const sameIds = (a: string[], b: string[]) =>
+  a.length === b.length && a.every((id) => b.includes(id));
 
 // Icon-only on phones, at a 40px touch target.
 const actionSx = {

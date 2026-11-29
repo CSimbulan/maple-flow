@@ -87,6 +87,17 @@ export interface EmailTokenDoc extends Timestamps {
   expiresAt: Date;
 }
 
+/**
+ * Wrong passwords for one email within a window; enough of them pause password sign-in for that
+ * email until the window ends (see checkPassword). Removed once expired.
+ */
+export interface SignInFailureDoc {
+  _id: Types.ObjectId;
+  email: string;
+  count: number;
+  expiresAt: Date;
+}
+
 export interface OrganizationDoc extends Timestamps {
   _id: Types.ObjectId;
   name: string;
@@ -266,6 +277,13 @@ const emailTokenSchema = new Schema<EmailTokenDoc>(
 );
 emailTokenSchema.index({ userId: 1, kind: 1 });
 
+const signInFailureSchema = new Schema<SignInFailureDoc>({
+  email: { type: String, required: true, unique: true },
+  count: { type: Number, required: true, default: 0 },
+  // The TTL monitor removes it about a minute after this; checkPassword also ignores it after.
+  expiresAt: { type: Date, required: true, index: { expires: 0 } },
+});
+
 const organizationSchema = new Schema<OrganizationDoc>(
   {
     name: { type: String, required: true, trim: true },
@@ -385,6 +403,7 @@ function model<T>(name: string, schema: Schema<T>): Model<T> {
 
 export const UserModel = model("User", userSchema);
 export const EmailTokenModel = model("EmailToken", emailTokenSchema);
+export const SignInFailureModel = model("SignInFailure", signInFailureSchema);
 export const OrganizationModel = model("Organization", organizationSchema);
 export const ProjectModel = model("Project", projectSchema);
 export const BoardModel = model("Board", boardSchema);

@@ -17,13 +17,20 @@ import {
   resetPassword,
   setPassword,
   shouldAskForAvatar,
+  SIGN_IN_LIMIT,
+  TooManySignInAttempts,
   signUp,
   startLink,
   unlinkProvider,
   verifyEmail,
 } from "../src/server/auth/accounts";
 import { connectDb } from "../src/server/db/connect";
-import { EmailTokenModel, UserModel, type UserDoc } from "../src/server/db/models";
+import {
+  EmailTokenModel,
+  SignInFailureModel,
+  UserModel,
+  type UserDoc,
+} from "../src/server/db/models";
 import { ensureWorkspace } from "../src/server/db/workspace";
 import { outbox } from "../src/server/email";
 import { createContext } from "../src/server/graphql/context";
@@ -161,6 +168,52 @@ describe("signing in with a password", () => {
   it("isn't possible for an account with no password", async () => {
     await recordSignIn("ann@example.com", "github");
     expect(await checkPassword("ann@example.com", "anything at all")).toBeNull();
+  });
+
+  const guessWrong = async (email: string, times: number) => {
+    for (let i = 0; i < times; i++) expect(await checkPassword(email, `guess ${i}`)).toBeNull();
+  };
+
+  it("pauses after too many wrong passwords, even for the right one", async () => {
+    await signUp(SIGN_UP, BASE);
+    await guessWrong("ann@example.com", SIGN_IN_LIMIT.failures);
+    await expect(checkPassword("ANN@example.com", "correct horse")).rejects.toBeInstanceOf(
+      TooManySignInAttempts,
+    );
+    // Another email isn't affected.
+    expect(await checkPassword("bob@example.com", "anything")).toBeNull();
+  });
+
+  it("counts emails with no account the same way", async () => {
+    await guessWrong("nobody@example.com", SIGN_IN_LIMIT.failures);
+    await expect(checkPassword("nobody@example.com", "x")).rejects.toBeInstanceOf(
+      TooManySignInAttempts,
+    );
+  });
+
+  it("starts over when the window ends, and after a right password", async () => {
+    await signUp(SIGN_UP, BASE);
+    await guessWrong("ann@example.com", SIGN_IN_LIMIT.failures);
+    // The window ends (MongoDB's TTL monitor may not have removed the record yet).
+    await SignInFailureModel.updateOne(
+      { email: "ann@example.com" },
+      { expiresAt: new Date(Date.now() - 1000) },
+    );
+    await guessWrong("ann@example.com", SIGN_IN_LIMIT.failures - 1);
+    expect(await checkPassword("ann@example.com", "correct horse")).not.toBeNull();
+    expect(await SignInFailureModel.countDocuments()).toBe(0);
+    await guessWrong("ann@example.com", SIGN_IN_LIMIT.failures - 1);
+    expect(await checkPassword("ann@example.com", "correct horse")).not.toBeNull();
+  });
+
+  it("starts over after a password reset", async () => {
+    await signUp(SIGN_UP, BASE);
+    await guessWrong("ann@example.com", SIGN_IN_LIMIT.failures);
+    await requestPasswordEmail("ann@example.com", BASE);
+    expect(await resetPassword(lastLinkToken("/reset-password"), "brand new password")).toBe(
+      "ann@example.com",
+    );
+    expect(await checkPassword("ann@example.com", "brand new password")).not.toBeNull();
   });
 });
 

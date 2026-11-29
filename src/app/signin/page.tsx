@@ -7,6 +7,7 @@ import type { Metadata } from "next";
 import { redirect } from "next/navigation";
 import { AuthCard, AuthLink, AuthLinks } from "@/client/components/AuthCard";
 import { PasswordSignInForm } from "@/client/components/AuthForms";
+import { safeReturnPath } from "@/lib/return-path";
 import { auth, devLoginEnabled, oauthProviders } from "@/server/auth/config";
 import { OAuthButtons, signInWith } from "../oauth-buttons";
 
@@ -23,10 +24,12 @@ const ERRORS: Record<string, string> = {
 export default async function SignInPage({
   searchParams,
 }: {
-  searchParams: Promise<{ error?: string; provider?: string }>;
+  searchParams: Promise<{ error?: string; provider?: string; next?: string }>;
 }) {
-  if ((await auth())?.user?.id) redirect("/");
-  const { error, provider } = await searchParams;
+  const { error, provider, next: nextParam } = await searchParams;
+  // The page they opened while signed out, to go back to afterwards.
+  const next = safeReturnPath(nextParam);
+  if ((await auth())?.user?.id) redirect(next ?? "/");
   const providerName = oauthProviders.find((p) => p.id === provider)?.name ?? "That sign-in method";
 
   return (
@@ -39,9 +42,9 @@ export default async function SignInPage({
         </Alert>
       )}
 
-      <OAuthButtons />
+      <OAuthButtons next={next} />
 
-      <PasswordSignInForm />
+      <PasswordSignInForm next={next} />
       <AuthLinks>
         <AuthLink href="/forgot-password">Forgot Password?</AuthLink>
         <AuthLink href="/signup">Create Account</AuthLink>
@@ -53,7 +56,7 @@ export default async function SignInPage({
           <form
             action={async (formData: FormData) => {
               "use server";
-              await signInWith("dev", { email: formData.get("email") });
+              await signInWith("dev", { email: formData.get("email") }, next);
             }}
           >
             <Stack spacing={1.5}>

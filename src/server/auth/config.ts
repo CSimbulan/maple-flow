@@ -10,6 +10,7 @@ import {
   checkPassword,
   currentSessionState,
   recordSignIn,
+  TooManySignInAttempts,
   type SessionState,
   type SignInMethod,
 } from "./accounts";
@@ -33,6 +34,12 @@ class WrongPassword extends CredentialsSignin {
   code = "wrong_password";
 }
 
+/** Too many wrong passwords for this email lately (see SIGN_IN_LIMIT). */
+export const TOO_MANY_ATTEMPTS = "too_many_attempts";
+class TooManyAttempts extends CredentialsSignin {
+  code = TOO_MANY_ATTEMPTS;
+}
+
 const providers: Provider[] = [];
 if (process.env.AUTH_GITHUB_ID && process.env.AUTH_GITHUB_SECRET) providers.push(GitHub);
 if (process.env.AUTH_GOOGLE_ID && process.env.AUTH_GOOGLE_SECRET) providers.push(Google);
@@ -42,7 +49,13 @@ providers.push(
     name: "Email and password",
     credentials: { email: { type: "email" }, password: { type: "password" } },
     async authorize(credentials) {
-      const user = await checkPassword(credentials?.email, credentials?.password);
+      let user;
+      try {
+        user = await checkPassword(credentials?.email, credentials?.password);
+      } catch (err) {
+        if (err instanceof TooManySignInAttempts) throw new TooManyAttempts();
+        throw err;
+      }
       if (!user) throw new WrongPassword();
       return { id: user._id.toString(), email: user.email, name: user.name };
     },

@@ -28,10 +28,11 @@ function Feedback({ state }: { state: FormState }) {
 const PASSWORD_HELP = "At least 8 characters.";
 
 /** Email and password, for the sign-in page. */
-export function PasswordSignInForm() {
+export function PasswordSignInForm({ next }: { next?: string | null }) {
   const [state, action, pending] = useActionState(signInWithPassword, null);
   return (
     <form action={action}>
+      {next && <input type="hidden" name="next" value={next} />}
       <Stack spacing={1.5}>
         <Feedback state={state} />
         <TextField
