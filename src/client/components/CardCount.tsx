@@ -38,8 +38,8 @@ export function CardCount({
           px: 0.75,
           mr: 0.25,
           borderRadius: 11,
-          fontSize: 13,
-          fontWeight: 600,
+          // The theme's default text (a plain button doesn't inherit it).
+          typography: "body2",
           color: "text.primary",
           bgcolor: "rgba(0,0,0,0.08)",
           "&:hover, &.Mui-focusVisible": { bgcolor: "rgba(0,0,0,0.16)" },
