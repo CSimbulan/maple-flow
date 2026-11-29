@@ -22,7 +22,7 @@ import ListSubheader from "@mui/material/ListSubheader";
 import Skeleton from "@mui/material/Skeleton";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { useState, type ReactNode } from "react";
+import { useState, type MouseEvent, type ReactNode } from "react";
 import { HOME_PATH } from "@/lib/start-page";
 import { useCurrentOrg } from "../current-org";
 import { useToggleBoardFavorite, useToggleWorkspaceFavorite } from "../favorites";
@@ -38,6 +38,9 @@ import { useSectionOpen } from "../sidebar-sections";
 import { CreateWorkspaceDialog } from "./CreateWorkspaceDialog";
 import { FavoriteButton } from "./FavoriteButton";
 import { NameDialog } from "./NameDialog";
+
+/** Width of the sidebar's icon column (icon plus gap), in px. */
+const SIDEBAR_ICON_WIDTH = 32;
 
 /**
  * A sidebar heading with its icon that collapses its items (which have no icons of their own;
@@ -125,6 +128,15 @@ function BoardSwatch({ color }: { color: string }) {
   );
 }
 
+/**
+ * On hover, shows the full name as the browser's tooltip when it's cut off with "…" (and no
+ * tooltip when it fits). Checked on each hover, since the sidebar's width can change.
+ */
+const showFullNameIfCutOff = (name: string) => (e: MouseEvent<HTMLElement>) => {
+  const el = e.currentTarget;
+  el.title = el.scrollWidth > el.clientWidth ? name : "";
+};
+
 /** A row's name, cut off with "…" when long, after an optional board swatch. */
 function RowName({ name, swatch }: { name: string; swatch?: string }) {
   return (
@@ -132,6 +144,7 @@ function RowName({ name, swatch }: { name: string; swatch?: string }) {
       {swatch && <BoardSwatch color={swatch} />}
       <Box
         component="span"
+        onMouseEnter={showFullNameIfCutOff(name)}
         sx={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}
       >
         {name}
@@ -190,7 +203,18 @@ export function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
   });
 
   return (
-    <Box component="nav" aria-label="Workspace" sx={{ overflowY: "auto", height: "100%" }}>
+    <Box
+      component="nav"
+      aria-label="Workspace"
+      sx={{
+        overflowY: "auto",
+        height: "100%",
+        // A narrower icon column than MUI's 56px, so rows sit closer to the left edge. Rows
+        // without an icon are inset by the same width, lining up with their section's title.
+        "& .MuiListItemIcon-root": { minWidth: SIDEBAR_ICON_WIDTH },
+        "& .MuiListItemText-inset": { pl: `${SIDEBAR_ICON_WIDTH}px` },
+      }}
+    >
       <List dense>
         <ListItemButton {...item(HOME_PATH, true)}>
           <ListItemIcon>
@@ -254,7 +278,7 @@ export function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
         {org && (
           <>
             <ListSubheader
-              title={org.name}
+              onMouseEnter={showFullNameIfCutOff(org.name)}
               sx={{
                 mt: 1,
                 fontWeight: 700,
@@ -289,9 +313,8 @@ export function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
                 <ListItemButton key={p.id} {...item(`/w/${org.id}/p/${p.id}`)}>
                   <ListItemText
                     inset
-                    primary={p.name}
+                    primary={<RowName name={p.name} />}
                     secondary={`${p.boards.length} board${p.boards.length === 1 ? "" : "s"}`}
-                    slotProps={{ primary: { noWrap: true } }}
                   />
                 </ListItemButton>
               ))}
