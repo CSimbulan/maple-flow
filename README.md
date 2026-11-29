@@ -1,5 +1,7 @@
 # Maple Flow
 
+[![CI](https://github.com/CSimbulan/maple-flow/actions/workflows/ci.yml/badge.svg)](https://github.com/CSimbulan/maple-flow/actions/workflows/ci.yml)
+
 A Trello-style project management app: workspaces with projects, boards, lists and cards with
 drag and drop, labels, due dates, assignees, guests, archiving and permanent delete.
 
@@ -8,7 +10,7 @@ MongoDB (Mongoose) · Auth.js · Material UI 9 · dnd-kit
 
 ## Getting started
 
-Requires Node 22.
+Requires Node 22 (see `.nvmrc`).
 
 ```bash
 npm install
@@ -60,6 +62,24 @@ OAuth apps.
 
 Run `npm run codegen` after changing the GraphQL schema (`src/server/graphql/`) or any operation in
 `src/client/operations.ts`.
+
+## Continuous integration
+
+GitHub Actions runs these checks on every pull request and every push to `master`
+([`ci.yml`](.github/workflows/ci.yml)), each on its own fresh machine:
+
+| Check            | What it runs                                                                        |
+| ---------------- | ----------------------------------------------------------------------------------- |
+| Lint & types     | `npm run lint`, `npm run typecheck`, `prettier --check .`, codegen with no changes  |
+| Unit & API tests | `npm test`                                                                          |
+| Build            | `npm run build`                                                                     |
+| E2E              | `npm run test:e2e` (the Playwright report is kept as an artifact when a test fails) |
+| CI passed        | passes only when all of the above passed                                            |
+
+`master` requires **CI passed** before a commit can land there. When a check is red, open its
+**Details** link on the pull request to read the log, fix the problem and push again; the checks
+re-run by themselves. Dependabot opens weekly dependency-update PRs, which go through the same
+checks, and CodeQL scans the code for security issues (Security → Code scanning).
 
 ## How it's built
 

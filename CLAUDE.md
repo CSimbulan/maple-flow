@@ -259,8 +259,19 @@ The owner's choices; follow them in new UI and ask before departing from them.
 
 ## Repository workflow
 
-- No CI on GitHub: run `npm run lint`, `npm run typecheck` and `npm test` before pushing.
-- The owner's flow so far: commit on a short-lived branch, fast-forward `master`, push, delete
-  the branch.
+- **CI** (`.github/workflows/ci.yml`) runs on every PR and push to `master`: Lint & types
+  (lint, typecheck, `prettier --check .`, codegen with no diff), Unit & API tests, Build (dummy
+  `MONGODB_URI`/`AUTH_SECRET`), E2E (uploads the Playwright report on failure) and **CI passed**,
+  which sums them up. No step uses real secrets. Run the same commands locally before pushing.
+- The **"Protect master"** ruleset requires `CI passed` on a commit before it can be on `master`,
+  and blocks force pushes and deleting it. Only the check is required, not a PR or review.
+- The owner's flow: commit on a short-lived branch, open a PR, wait for `CI passed`, then
+  fast-forward `master`, push and delete the branch. GitHub accepts the push because it's the
+  same commit that passed on the PR; don't amend or rebase between the green run and the push.
+- Dependabot (`.github/dependabot.yml`) opens update PRs on Mondays: minor and patch grouped,
+  majors one by one, `graphql` majors ignored, Actions grouped. CodeQL runs through GitHub's
+  default setup (no workflow file); findings are under Security → Code scanning.
+- Node version lives in `.nvmrc` (22). E2E waits are 20 s on CI (`expect.timeout`), because the
+  dev server compiles each page on first open there.
 - `.gitattributes` forces LF (Prettier writes LF; Windows checkouts otherwise show every file as
   changed).
