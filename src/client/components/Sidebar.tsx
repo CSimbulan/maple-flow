@@ -79,7 +79,15 @@ export function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
             {favoriteBoards.map((b) => (
               <ListItemButton key={b.id} {...item(`/b/${b.id}`)}>
                 <ListItemIcon>
-                  <Box sx={{ width: 16, height: 16, borderRadius: 0.5, bgcolor: b.background }} />
+                  <Box
+                    sx={{
+                      width: 16,
+                      height: 16,
+                      borderRadius: 0.5,
+                      bgcolor: b.background,
+                      border: "1px solid rgba(0, 0, 0, 0.2)",
+                    }}
+                  />
                 </ListItemIcon>
                 <ListItemText primary={b.title} slotProps={{ primary: { noWrap: true } }} />
               </ListItemButton>
@@ -144,7 +152,15 @@ export function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
             {sharedBoards.map((b) => (
               <ListItemButton key={b.id} {...item(`/b/${b.id}`)}>
                 <ListItemIcon>
-                  <Box sx={{ width: 16, height: 16, borderRadius: 0.5, bgcolor: b.background }} />
+                  <Box
+                    sx={{
+                      width: 16,
+                      height: 16,
+                      borderRadius: 0.5,
+                      bgcolor: b.background,
+                      border: "1px solid rgba(0, 0, 0, 0.2)",
+                    }}
+                  />
                 </ListItemIcon>
                 <ListItemText primary={b.title} slotProps={{ primary: { noWrap: true } }} />
               </ListItemButton>

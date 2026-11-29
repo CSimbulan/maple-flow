@@ -196,6 +196,10 @@ replaced by tags and are no longer read.
 - Codegen uses the client preset with fragment masking off; import typed documents from
   `src/client/operations.ts`.
 - Brand colors are in `src/brand.ts`; every color behind white text keeps ≥4.5:1 contrast.
+- Board backgrounds come in two sets (`src/lib/board-colors.ts`, picked with
+  `BoardColorPicker`'s Light / Dark toggle): ten pastels with dark text and ten deep colors with
+  white text, all ≥4.5:1 (tested). Anything drawn on a board's color uses `boardTextColor` /
+  `isLightColor` (header, tiles, Add List button), and older boards' colors count as dark.
 
 ## UI conventions
 

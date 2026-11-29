@@ -18,10 +18,10 @@ import { useRouter } from "next/navigation";
 import { blueContainedSx, blueOutlinedSx } from "../buttons";
 import { useState, type FormEvent, type ReactNode } from "react";
 import { BRAND } from "@/brand";
-import { BOARD_BACKGROUNDS } from "../colors";
+import { DEFAULT_BOARD_COLOR, boardTextColor } from "@/lib/board-colors";
 import { errorMessage, useNotify } from "../notify";
 import { CreateBoardMutation } from "../operations";
-import { ColorSwatches } from "./ColorSwatches";
+import { BoardColorPicker } from "./BoardColorPicker";
 import { FavoriteButton } from "./FavoriteButton";
 import { useToggleBoardFavorite } from "../favorites";
 
@@ -170,7 +170,7 @@ export function BoardTiles({
                   justifyContent: "space-between",
                   alignItems: "stretch",
                   bgcolor: b.background,
-                  color: "#fff",
+                  color: boardTextColor(b.background),
                   "&:hover": { filter: "brightness(0.92)" },
                 }}
               >
@@ -208,7 +208,7 @@ export function BoardTiles({
                 key={b.id}
                 favorite={b.viewerFavorite}
                 name={b.title}
-                starColor="#fff"
+                starColor={boardTextColor(b.background)}
                 onToggle={() => toggleFavorite({ id: b.id, viewerFavorite: !!b.viewerFavorite })}
               >
                 {tile}
@@ -227,7 +227,7 @@ function CreateBoardDialog({ projectId, onClose }: { projectId: string; onClose:
   const router = useRouter();
   const notify = useNotify();
   const [title, setTitle] = useState("");
-  const [background, setBackground] = useState(BOARD_BACKGROUNDS[0]);
+  const [background, setBackground] = useState<string>(DEFAULT_BOARD_COLOR);
   // The response includes the project's boards, so the project page updates by itself.
   const [createBoard, { loading }] = useMutation(CreateBoardMutation);
 
@@ -256,12 +256,7 @@ function CreateBoardDialog({ projectId, onClose }: { projectId: string; onClose:
               required
               fullWidth
             />
-            <ColorSwatches
-              colors={BOARD_BACKGROUNDS}
-              columns={4}
-              value={background}
-              onChange={setBackground}
-            />
+            <BoardColorPicker value={background} onChange={setBackground} />
           </Stack>
         </DialogContent>
         <DialogActions sx={{ px: 3, pb: 2 }}>

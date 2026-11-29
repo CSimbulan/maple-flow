@@ -1,6 +1,7 @@
 "use client";
 
 import AddIcon from "@mui/icons-material/Add";
+import { DARK_TEXT } from "@/lib/board-colors";
 import CloseIcon from "@mui/icons-material/Close";
 import Button from "@mui/material/Button";
 import IconButton from "@mui/material/IconButton";
@@ -20,6 +21,7 @@ export function InlineAdd({
   submitLabel,
   onAdd,
   variant = "light",
+  onLightBoard = false,
   children,
 }: {
   label: string;
@@ -27,6 +29,8 @@ export function InlineAdd({
   submitLabel: string;
   onAdd: (title: string) => Promise<unknown>;
   variant?: "light" | "dark";
+  /** With variant "dark": the board's color is light, so the round button is dark on it. */
+  onLightBoard?: boolean;
   /** Extra fields shown under the title while the composer is open (e.g. a color picker). */
   children?: ReactNode;
 }) {
@@ -45,9 +49,11 @@ export function InlineAdd({
             width: 40,
             height: 40,
             boxShadow: 3,
-            color: "#fff",
-            bgcolor: "rgba(255,255,255,0.24)",
-            "&:hover": { bgcolor: "rgba(255,255,255,0.32)" },
+            color: onLightBoard ? DARK_TEXT : "#fff",
+            bgcolor: onLightBoard ? "rgba(255,255,255,0.6)" : "rgba(255,255,255,0.24)",
+            "&:hover": {
+              bgcolor: onLightBoard ? "rgba(255,255,255,0.8)" : "rgba(255,255,255,0.32)",
+            },
           }}
         >
           <AddIcon />

@@ -27,7 +27,7 @@ import { useState } from "react";
 import type { Board } from "../board-moves";
 import { useShowCardCounts } from "../card-counts";
 import { formatDate } from "@/lib/format-date";
-import { BOARD_BACKGROUNDS } from "../colors";
+import { DARK_TEXT, isLightColor } from "@/lib/board-colors";
 import { errorMessage, useNotify } from "../notify";
 import { DeleteBoardMutation, UpdateBoardMutation } from "../operations";
 import { BAR_AVATAR_SIZE } from "./AppFrame";
@@ -35,7 +35,7 @@ import { ArchiveDialog } from "./ArchiveDialog";
 import { FavoriteButton, STARRED_SX } from "./FavoriteButton";
 import { favoriteLabel, useToggleBoardFavorite } from "../favorites";
 import { UserAvatar } from "./UserAvatar";
-import { ColorSwatches } from "./ColorSwatches";
+import { BoardColorPicker } from "./BoardColorPicker";
 import { ConfirmDelete } from "./ConfirmDelete";
 import { EditableTitle } from "./EditableTitle";
 import { ShareDialog } from "./ShareDialog";
@@ -60,6 +60,11 @@ export function BoardHeader({ board }: { board: Board }) {
   const [updateBoard] = useMutation(UpdateBoardMutation);
   const [deleteBoard, { loading: deleting }] = useMutation(DeleteBoardMutation);
   const projectHref = board.project && `/w/${board.project.workspace.id}/p/${board.project.id}`;
+  // Text and buttons on the board's color: dark on light colors, white on dark ones.
+  const light = isLightColor(board.background);
+  const fg = light ? DARK_TEXT : "#fff";
+  const chip = light ? "rgba(0,0,0,0.08)" : "rgba(255,255,255,0.2)";
+  const chipHover = light ? "rgba(0,0,0,0.14)" : "rgba(255,255,255,0.3)";
 
   const update = (vars: { title?: string; background?: string }) =>
     updateBoard({
@@ -99,8 +104,9 @@ export function BoardHeader({ board }: { board: Board }) {
         alignItems: "center",
         px: { xs: 1, sm: 2 },
         py: 1,
-        bgcolor: "rgba(0,0,0,0.24)",
-        color: "#fff",
+        // A light board gets a light bar and dark text; a dark one a dark bar and white text.
+        bgcolor: light ? "rgba(255,255,255,0.45)" : "rgba(0,0,0,0.24)",
+        color: fg,
       }}
     >
       {/* Takes the free space and truncates long titles instead of wrapping. */}
@@ -112,7 +118,11 @@ export function BoardHeader({ board }: { board: Board }) {
             aria-label="Board location"
             variant="caption"
             noWrap
-            sx={{ display: "block", px: 0.75, color: "rgba(255,255,255,0.85)" }}
+            sx={{
+              display: "block",
+              px: 0.75,
+              color: light ? "rgba(0,0,0,0.7)" : "rgba(255,255,255,0.85)",
+            }}
           >
             <Box component={Link} href={`/w/${board.project.workspace.id}`} sx={breadcrumbLinkSx}>
               {board.project.workspace.name}
@@ -131,7 +141,7 @@ export function BoardHeader({ board }: { board: Board }) {
               value={board.title}
               ariaLabel="Board title"
               variant="h6"
-              color="#fff"
+              color={fg}
               noWrap
               onSave={(title) => update({ title })}
             />
@@ -140,7 +150,7 @@ export function BoardHeader({ board }: { board: Board }) {
             favorite={board.viewerFavorite}
             name={board.title}
             onToggle={() => toggleFavorite(board)}
-            sx={{ color: "#fff", fontSize: 22, flexShrink: 0 }}
+            sx={{ color: fg, fontSize: 22, flexShrink: 0 }}
           />
         </Box>
       </Box>
@@ -172,9 +182,9 @@ export function BoardHeader({ board }: { board: Board }) {
         sx={{
           display: { xs: "none", sm: "inline-flex" },
           flexShrink: 0,
-          color: "#fff",
-          bgcolor: "rgba(255,255,255,0.2)",
-          "&:hover": { bgcolor: "rgba(255,255,255,0.3)" },
+          color: fg,
+          bgcolor: chip,
+          "&:hover": { bgcolor: chipHover },
         }}
       >
         Share
@@ -184,15 +194,15 @@ export function BoardHeader({ board }: { board: Board }) {
         onClick={() => setShareOpen(true)}
         sx={{
           display: { xs: "inline-flex", sm: "none" },
-          color: "#fff",
-          bgcolor: "rgba(255,255,255,0.2)",
+          color: fg,
+          bgcolor: chip,
         }}
       >
         <PersonAddIcon fontSize="small" />
       </IconButton>
       <IconButton
         aria-label="Board menu"
-        sx={{ color: "#fff" }}
+        sx={{ color: fg }}
         onClick={(e) => setMenuAnchor(e.currentTarget)}
       >
         <MoreHorizIcon />
@@ -270,9 +280,7 @@ export function BoardHeader({ board }: { board: Board }) {
             Background
           </Typography>
           <Box sx={{ mt: 1 }}>
-            <ColorSwatches
-              colors={BOARD_BACKGROUNDS}
-              columns={4}
+            <BoardColorPicker
               value={board.background}
               onChange={(background) => update({ background })}
             />

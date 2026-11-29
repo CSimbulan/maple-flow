@@ -41,6 +41,7 @@ import {
   type Columns,
 } from "../board-moves";
 import { useShowCardCounts } from "../card-counts";
+import { darken, isLightColor } from "@/lib/board-colors";
 import { CollapsedCardsProvider } from "../collapsed-cards";
 import { useShowOrg } from "../current-org";
 import { errorMessage, useNotify } from "../notify";
@@ -121,6 +122,8 @@ function BoardCanvas({ board }: { board: Board }) {
   const [moveList] = useMutation(MoveListMutation);
   const [createList] = useMutation(CreateListMutation);
   const [showCardCounts] = useShowCardCounts(board.id);
+  // The line under card titles is the board's color; a pastel one is darkened to show on white.
+  const accent = isLightColor(board.background) ? darken(board.background, 0.3) : board.background;
   // A ?card=<id> link (from the home page's Assigned to Me) opens that card when the board loads.
   const searchParams = useSearchParams();
   const pathname = usePathname();
@@ -304,7 +307,7 @@ function BoardCanvas({ board }: { board: Board }) {
                   list={list}
                   cardIds={columns.cards[id] ?? []}
                   cardsById={cardsById}
-                  accent={board.background}
+                  accent={accent}
                   otherLists={board.lists.filter((l) => l.id !== list.id)}
                   onOpenCard={setOpenCardId}
                   onAddCard={() => setNewCardList({ id: list.id, title: list.title })}
@@ -316,6 +319,7 @@ function BoardCanvas({ board }: { board: Board }) {
           <Box sx={listWidthSx}>
             <InlineAdd
               variant="dark"
+              onLightBoard={isLightColor(board.background)}
               label="Add List"
               placeholder="Enter list title"
               submitLabel="Add List"
@@ -342,7 +346,7 @@ function BoardCanvas({ board }: { board: Board }) {
           {activeCard ? (
             // The overlay is sized to the dragged card, so fill it.
             <Box sx={{ width: "100%" }}>
-              <CardFace card={activeCard} accent={board.background} dragging />
+              <CardFace card={activeCard} accent={accent} dragging />
             </Box>
           ) : activeList ? (
             <ListOverlay list={activeList} />

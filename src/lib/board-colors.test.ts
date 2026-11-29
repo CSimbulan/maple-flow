@@ -1,0 +1,47 @@
+import { describe, expect, it } from "vitest";
+import {
+  DARK_BOARD_COLORS,
+  LIGHT_BOARD_COLORS,
+  boardColorGroup,
+  boardTextColor,
+  contrast,
+  darken,
+  isLightColor,
+} from "./board-colors";
+
+describe("board colors", () => {
+  it("has ten light and ten dark colors, all different", () => {
+    expect(LIGHT_BOARD_COLORS).toHaveLength(10);
+    expect(DARK_BOARD_COLORS).toHaveLength(10);
+    expect(new Set([...LIGHT_BOARD_COLORS, ...DARK_BOARD_COLORS]).size).toBe(20);
+  });
+
+  it("keeps dark text readable on every light color", () => {
+    for (const c of LIGHT_BOARD_COLORS) {
+      expect(isLightColor(c)).toBe(true);
+      // rgba(0,0,0,0.87) on these is at least as dark as #212121.
+      expect(contrast(c, "#212121")).toBeGreaterThanOrEqual(4.5);
+    }
+  });
+
+  it("keeps white text readable on every dark color", () => {
+    for (const c of DARK_BOARD_COLORS) {
+      expect(isLightColor(c)).toBe(false);
+      expect(contrast(c, "#ffffff")).toBeGreaterThanOrEqual(4.5);
+      expect(boardTextColor(c)).toBe("#fff");
+    }
+  });
+
+  it("handles colors from before the two sets", () => {
+    for (const old of ["#b71c1c", "#bf360c", "#d32f2f", "#b45309", "#9a3412"]) {
+      expect(boardTextColor(old)).toBe("#fff");
+      expect(boardColorGroup(old)).toBe("dark");
+    }
+    expect(boardColorGroup("#FFCDD2")).toBe("light");
+  });
+
+  it("darkens a color", () => {
+    expect(darken("#ffffff", 0.5)).toBe("#808080");
+    expect(darken("#b3e5fc", 0)).toBe("#b3e5fc");
+  });
+});
