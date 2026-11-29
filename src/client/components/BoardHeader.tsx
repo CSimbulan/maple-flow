@@ -167,7 +167,8 @@ export const BoardHeader = memo(function BoardHeader({
           />
         </Box>
       </Box>
-      {/* Search Cards: type and press Enter to list the matches. Phones get the icon below. */}
+      {/* Search Cards: type, then press Enter or the magnifying glass to list the matches.
+          Phones get the icon button below. */}
       <Box
         component="form"
         role="search"
@@ -181,13 +182,13 @@ export const BoardHeader = memo(function BoardHeader({
           flexShrink: 1,
           minWidth: 120,
           width: 220,
-          px: 1,
+          pl: 1.25,
+          pr: 0.25,
           borderRadius: 1,
           bgcolor: chip,
           "&:hover, &:focus-within": { bgcolor: chipHover },
         }}
       >
-        <SearchIcon fontSize="small" sx={{ mr: 0.75, opacity: 0.85 }} />
         <InputBase
           value={query}
           onChange={(e) => setQuery(e.target.value)}
@@ -201,6 +202,15 @@ export const BoardHeader = memo(function BoardHeader({
             "& input::placeholder": { color: fg, opacity: 0.75 },
           }}
         />
+        {/* Submits the form, the same as pressing Enter in the field. */}
+        <IconButton
+          type="submit"
+          size="small"
+          aria-label="Search"
+          sx={{ color: fg, p: 0.5, flexShrink: 0 }}
+        >
+          <SearchIcon fontSize="small" />
+        </IconButton>
       </Box>
       <IconButton
         aria-label="Search Cards"
