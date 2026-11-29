@@ -79,6 +79,24 @@ export function darken(hex: string, amount: number): string {
     .join("")}`;
 }
 
+/** `hex` mixed with white by `amount` (0 to 1). */
+export function lighten(hex: string, amount: number): string {
+  return `#${channels(hex)
+    .map((c) =>
+      Math.round(c + (255 - c) * amount)
+        .toString(16)
+        .padStart(2, "0"),
+    )
+    .join("")}`;
+}
+
+/**
+ * A light tint of the board's color, as a card background (e.g. a card highlighted by search).
+ * Deep colors are mostly mixed away; pastels are already light, so they keep more of themselves
+ * to still read as their color on a white card. Dark text stays readable on either.
+ */
+export const boardTint = (hex: string) => lighten(hex, isLightColor(hex) ? 0.4 : 0.85);
+
 /** A #rrggbb color as hue (0-360), saturation and lightness (0-1). */
 function toHsl(hex: string): [number, number, number] {
   const [r, g, b] = channels(hex).map((c) => c / 255);

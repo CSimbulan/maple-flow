@@ -31,7 +31,7 @@ import { CARD_SORTS, CARD_SORT_LABELS, type CardSort } from "@/lib/card-sort";
 import { BRAND } from "@/brand";
 import { LIST_COLORS } from "@/lib/list-colors";
 import { CardCount } from "./CardCount";
-import { CARD_CLASS, cardHasDetails, SortableCard } from "./CardItem";
+import { CARD_CLASS, cardHasDetails, cardHighlightSx, SortableCard } from "./CardItem";
 import { useCollapsedCards } from "../collapsed-cards";
 import { DragHandle } from "./DragHandle";
 import { ColorSwatches } from "./ColorSwatches";
@@ -74,8 +74,17 @@ export const ListColumn = memo(function ListColumn({
   onOpenCard,
   onAddCard,
   showCount = true,
+  tint,
+  highlightCardId,
+  onHighlightDone,
 }: {
   list: BoardList;
+  /** A light tint of the board's color, for a highlighted card's background. */
+  tint: string;
+  /** The card in this list that Search Cards is showing (undefined in the other lists). */
+  highlightCardId?: string;
+  /** Called when the highlight has faded. */
+  onHighlightDone: () => void;
   /** Show the card count (with its breakdown by priority) in the header. */
   showCount?: boolean;
   /** All of the board's lists, in board order (this one is left out for Move All Cards). */
@@ -359,12 +368,20 @@ export const ListColumn = memo(function ListColumn({
               outlineColor: accent,
               outlineOffset: 2,
             },
+            ...cardHighlightSx(accent, tint),
           }}
         >
           {cardIds.map((id) => {
             const card = cardsById.get(id);
             return card ? (
-              <SortableCard key={id} card={card} accent={accent} onOpen={onOpenCard} />
+              <SortableCard
+                key={id}
+                card={card}
+                accent={accent}
+                onOpen={onOpenCard}
+                highlighted={id === highlightCardId}
+                onHighlightDone={onHighlightDone}
+              />
             ) : null;
           })}
         </Stack>

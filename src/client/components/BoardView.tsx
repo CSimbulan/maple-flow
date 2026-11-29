@@ -44,7 +44,7 @@ import {
   type Columns,
 } from "../board-moves";
 import { useShowCardCounts } from "../card-counts";
-import { boardAccent, isLightColor } from "@/lib/board-colors";
+import { boardAccent, boardTint, isLightColor } from "@/lib/board-colors";
 import { CollapsedCardsProvider } from "../collapsed-cards";
 import { useShowOrg } from "../current-org";
 import { errorMessage, useNotify } from "../notify";
@@ -57,6 +57,7 @@ import {
 import { defaultListColor, LIST_COLORS } from "@/lib/list-colors";
 import { BoardHeader } from "./BoardHeader";
 import { CardDialog } from "./CardDialog";
+import { CardSearchDialog } from "./CardSearchDialog";
 import { ColorSwatches } from "./ColorSwatches";
 import { CardFace } from "./CardItem";
 import { InlineAdd } from "./InlineAdd";
@@ -163,6 +164,32 @@ function BoardCanvas({ board }: { board: Board }) {
   // The board's color on white cards (the hover outline, the line under titles); darkened on light
   // boards so it shows.
   const accent = boardAccent(board.background);
+  // A light tint of the board's color, behind a card that Search Cards is showing.
+  const tint = boardTint(board.background);
+  // Search Cards: the results dialog is open while this isn't null (it starts with this text).
+  const [searchQuery, setSearchQuery] = useState<string | null>(null);
+  const openSearch = useCallback((query: string) => setSearchQuery(query), []);
+  // The card that "Show on Board" scrolled to, while its highlight fades.
+  const [highlightCardId, setHighlightCardId] = useState<string | null>(null);
+  const clearHighlight = useCallback(() => setHighlightCardId(null), []);
+  function showCard(cardId: string) {
+    setSearchQuery(null);
+    // Clear first, so showing the same card again restarts its highlight.
+    setHighlightCardId(null);
+    requestAnimationFrame(() => setHighlightCardId(cardId));
+  }
+  // Bring the shown card into view: one call scrolls the card's list, the row of lists and the
+  // page, each as needed.
+  useEffect(() => {
+    if (!highlightCardId) return;
+    const card = document.querySelector(`[data-card-id="${CSS.escape(highlightCardId)}"]`);
+    const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    card?.scrollIntoView({
+      behavior: reduceMotion ? "auto" : "smooth",
+      block: "center",
+      inline: "center",
+    });
+  }, [highlightCardId]);
   // A ?card=<id> link (from the home page's Assigned to Me) opens that card when the board loads.
   const searchParams = useSearchParams();
   const pathname = usePathname();
@@ -355,7 +382,7 @@ function BoardCanvas({ board }: { board: Board }) {
         bgcolor: board.background,
       }}
     >
-      <BoardHeader board={board} />
+      <BoardHeader board={board} onSearch={openSearch} />
       <DndContext
         sensors={sensors}
         collisionDetection={collisionDetection}
@@ -395,6 +422,13 @@ function BoardCanvas({ board }: { board: Board }) {
                   onOpenCard={setOpenCardId}
                   onAddCard={openNewCard}
                   showCount={showCardCounts}
+                  tint={tint}
+                  highlightCardId={
+                    highlightCardId && columns.cards[id]?.includes(highlightCardId)
+                      ? highlightCardId
+                      : undefined
+                  }
+                  onHighlightDone={clearHighlight}
                 />
               ) : null;
             })}
@@ -436,6 +470,16 @@ function BoardCanvas({ board }: { board: Board }) {
           ) : null}
         </DragOverlay>
       </DndContext>
+      {/* Before the card dialog, so a card opened from the results shows on top of them. */}
+      {searchQuery !== null && (
+        <CardSearchDialog
+          board={board}
+          initialQuery={searchQuery}
+          onOpenCard={setOpenCardId}
+          onShowCard={showCard}
+          onClose={() => setSearchQuery(null)}
+        />
+      )}
       {openCard && (
         <CardDialog card={openCard} members={board.members} tags={board.tags} onClose={closeCard} />
       )}

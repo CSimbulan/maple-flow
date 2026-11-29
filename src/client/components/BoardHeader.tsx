@@ -8,6 +8,8 @@ import MoreHorizIcon from "@mui/icons-material/MoreHoriz";
 import StarIcon from "@mui/icons-material/Star";
 import StarBorderIcon from "@mui/icons-material/StarBorder";
 import PersonAddIcon from "@mui/icons-material/PersonAdd";
+import SearchIcon from "@mui/icons-material/Search";
+import InputBase from "@mui/material/InputBase";
 import AvatarGroup from "@mui/material/AvatarGroup";
 import Box from "@mui/material/Box";
 import Button from "@mui/material/Button";
@@ -47,8 +49,17 @@ const breadcrumbLinkSx = {
   "&:hover": { textDecoration: "underline" },
 } as const;
 
-/** Memoized: dragging re-renders the board many times, and this only changes with `board`. */
-export const BoardHeader = memo(function BoardHeader({ board }: { board: Board }) {
+/**
+ * Memoized: dragging re-renders the board many times, and this only changes with `board`.
+ * `onSearch` opens the board's card search with what was typed (BoardView keeps it stable).
+ */
+export const BoardHeader = memo(function BoardHeader({
+  board,
+  onSearch,
+}: {
+  board: Board;
+  onSearch: (query: string) => void;
+}) {
   const notify = useNotify();
   const router = useRouter();
   const [menuAnchor, setMenuAnchor] = useState<HTMLElement | null>(null);
@@ -58,6 +69,7 @@ export const BoardHeader = memo(function BoardHeader({ board }: { board: Board }
   const [tagsOpen, setTagsOpen] = useState(false);
   const [showCardCounts, setShowCardCounts] = useShowCardCounts(board.id);
   const [confirmDelete, setConfirmDelete] = useState(false);
+  const [query, setQuery] = useState("");
   const [updateBoard] = useMutation(UpdateBoardMutation);
   const [deleteBoard, { loading: deleting }] = useMutation(DeleteBoardMutation);
   const projectHref = board.project && `/w/${board.project.workspace.id}/p/${board.project.id}`;
@@ -155,6 +167,48 @@ export const BoardHeader = memo(function BoardHeader({ board }: { board: Board }
           />
         </Box>
       </Box>
+      {/* Search Cards: type and press Enter to list the matches. Phones get the icon below. */}
+      <Box
+        component="form"
+        role="search"
+        onSubmit={(e) => {
+          e.preventDefault();
+          onSearch(query);
+        }}
+        sx={{
+          display: { xs: "none", sm: "flex" },
+          alignItems: "center",
+          flexShrink: 1,
+          minWidth: 120,
+          width: 220,
+          px: 1,
+          borderRadius: 1,
+          bgcolor: chip,
+          "&:hover, &:focus-within": { bgcolor: chipHover },
+        }}
+      >
+        <SearchIcon fontSize="small" sx={{ mr: 0.75, opacity: 0.85 }} />
+        <InputBase
+          value={query}
+          onChange={(e) => setQuery(e.target.value)}
+          placeholder="Search Cards"
+          slotProps={{ input: { "aria-label": "Search Cards" } }}
+          sx={{
+            flexGrow: 1,
+            color: fg,
+            fontSize: 14,
+            "& input": { py: 0.75 },
+            "& input::placeholder": { color: fg, opacity: 0.75 },
+          }}
+        />
+      </Box>
+      <IconButton
+        aria-label="Search Cards"
+        onClick={() => onSearch("")}
+        sx={{ display: { xs: "inline-flex", sm: "none" }, color: fg, bgcolor: chip }}
+      >
+        <SearchIcon fontSize="small" />
+      </IconButton>
       {/* Members are listed in the share dialog; phones skip the avatar row to save space. */}
       <AvatarGroup
         max={5}

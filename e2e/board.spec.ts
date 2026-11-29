@@ -73,4 +73,14 @@ test("create a board, add cards, and drag them between lists", async ({ page }) 
   await page.reload();
   await expect(cardsIn(page, "To do")).toHaveText(["Third", "First"]);
   await expect(cardsIn(page, "Doing")).toHaveText(["Second"]);
+
+  // Search Cards: the match is listed with its list; Show on Board highlights it.
+  await page.getByRole("textbox", { name: "Search Cards" }).fill("sec");
+  await page.keyboard.press("Enter");
+  const results = page.getByRole("dialog", { name: "Search Cards" });
+  await expect(results.getByRole("status")).toHaveText("1 card");
+  await expect(results.getByLabel("Card Second in Doing", { exact: true })).toBeVisible();
+  await results.getByRole("button", { name: "Show Second on Board" }).click();
+  await expect(results).toBeHidden();
+  await expect(page.getByLabel("Card Second", { exact: true })).toHaveClass(/mf-card-highlight/);
 });

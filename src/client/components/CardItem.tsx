@@ -12,6 +12,7 @@ import IconButton from "@mui/material/IconButton";
 import Paper from "@mui/material/Paper";
 import Stack from "@mui/material/Stack";
 import Typography from "@mui/material/Typography";
+import { keyframes } from "@mui/material/styles";
 import { memo, useEffect, useRef, useState, type SyntheticEvent } from "react";
 import type { BoardCard } from "../board-moves";
 import { useCardCollapsed } from "../collapsed-cards";
@@ -248,15 +249,48 @@ function sameCardFace(a: CardFaceProps, b: CardFaceProps) {
 
 /** Class on each sortable card, for styles set once by its list (e.g. the focus ring). */
 export const CARD_CLASS = "mf-card";
+/** Class on a card shown by Search Cards' "Show on Board" while its highlight fades. */
+export const CARD_HIGHLIGHT_CLASS = "mf-card-highlight";
+
+// The highlight starts as the hover border (in the board's accent) on a light tint of the board's
+// color, holds, then slowly fades back to a plain card. The colors come from CSS variables the
+// list sets, so one animation serves every board.
+const highlightFade = keyframes`
+  0%, 25% {
+    outline-color: var(--mf-highlight-border);
+    background-color: var(--mf-highlight-bg);
+  }
+  100% {
+    outline-color: transparent;
+    background-color: #fff;
+  }
+`;
+
+/** Styles for a list's cards Stack: the highlight on a card with CARD_HIGHLIGHT_CLASS. */
+export const cardHighlightSx = (accent: string, tint: string) => ({
+  "--mf-highlight-border": accent,
+  "--mf-highlight-bg": tint,
+  [`& .${CARD_HIGHLIGHT_CLASS} > .MuiPaper-root`]: {
+    // Drawn where the hover border is (inside the card's edge), and above its contents.
+    outline: "2px solid transparent",
+    outlineOffset: "-2px",
+    animation: `${highlightFade} 4s ease-out`,
+  },
+});
 
 export function SortableCard({
   card,
   accent,
   onOpen,
+  highlighted,
+  onHighlightDone,
 }: {
   card: BoardCard;
   accent: string;
   onOpen: (id: string) => void;
+  /** Shown by Search Cards: the highlight plays, then `onHighlightDone` is called. */
+  highlighted?: boolean;
+  onHighlightDone?: () => void;
 }) {
   const {
     setNodeRef,
@@ -276,10 +310,14 @@ export function SortableCard({
     // rebuild each one's styles. Its focus ring is styled once by the list (CARD_CLASS).
     <div
       ref={setNodeRef}
-      className={CARD_CLASS}
+      className={highlighted ? `${CARD_CLASS} ${CARD_HIGHLIGHT_CLASS}` : CARD_CLASS}
       role="button"
       tabIndex={0}
       data-testid="card"
+      data-card-id={card.id}
+      onAnimationEnd={(e) => {
+        if (highlighted && e.animationName === highlightFade.name) onHighlightDone?.();
+      }}
       aria-label={`Card ${card.title}`}
       onClick={() => onOpen(card.id)}
       onKeyDown={(e) => {

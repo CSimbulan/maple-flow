@@ -193,6 +193,10 @@ replaced by tags and are no longer read.
   loading state and fetch in the browser (no SSR data).
 - `/b/<id>?card=<cardId>` opens that card's dialog when the board loads (used by the home
   page's Assigned to Me); closing the dialog drops the parameter.
+- Search Cards (board header field → `CardSearchDialog`) matches titles and descriptions on the
+  client (`src/lib/card-search.ts`). "Show on Board" scrolls to the card (`data-card-id`,
+  `scrollIntoView`) and gives it `CARD_HIGHLIGHT_CLASS`, whose fading border and `boardTint`
+  background are styled by the list (`cardHighlightSx`); `onAnimationEnd` clears it.
 - Codegen uses the client preset with fragment masking off; import typed documents from
   `src/client/operations.ts`.
 - Brand colors are in `src/brand.ts`; every color behind white text keeps ≥4.5:1 contrast.
