@@ -1,0 +1,27 @@
+# Dependabot opens pull requests that update dependencies; CI tests each one before it's merged.
+version: 2
+updates:
+  - package-ecosystem: npm
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+    open-pull-requests-limit: 5
+    groups:
+      # Minor and patch updates together in one PR; each major update gets its own PR.
+      minor-and-patch:
+        update-types: [minor, patch]
+    ignore:
+      # graphql stays on 16: Pothos and Yoga need it (see CLAUDE.md).
+      - dependency-name: graphql
+        update-types: [version-update:semver-major]
+
+  # The actions the CI workflow uses (actions/checkout etc.).
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+    groups:
+      actions:
+        patterns: ["*"]

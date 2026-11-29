@@ -4,28 +4,19 @@
     {
       "name": "maple-flow (memory db)",
       "runtimeExecutable": "npm",
-      "runtimeArgs": [
-        "run",
-        "dev:memory"
-      ],
+      "runtimeArgs": ["run", "dev:memory"],
       "port": 3000
     },
     {
       "name": "maple-flow (memory db, real email)",
       "runtimeExecutable": "npm",
-      "runtimeArgs": [
-        "run",
-        "dev:memory:email"
-      ],
+      "runtimeArgs": ["run", "dev:memory:email"],
       "port": 3000
     },
     {
       "name": "maple-flow",
       "runtimeExecutable": "npm",
-      "runtimeArgs": [
-        "run",
-        "dev"
-      ],
+      "runtimeArgs": ["run", "dev"],
       "port": 3000
     }
   ]
