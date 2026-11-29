@@ -109,9 +109,9 @@ export const verifyEmailMessage = (to: string, url: string) =>
 export const passwordEmailMessage = (to: string, url: string) =>
   linkEmail(
     to,
-    "Set your Maple Flow password",
-    "Someone asked to set a password for the Maple Flow account that uses this email. To sign in with this email and a password, choose one here:",
-    "Set Password",
+    "Reset your Maple Flow password",
+    "Someone asked to reset the password for the Maple Flow account that uses this email. Choose a new password here:",
+    "Reset Password",
     url,
     "The link works for 1 hour. If you didn't ask for this, you can ignore this email; your account hasn't changed.",
   );

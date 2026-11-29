@@ -117,7 +117,7 @@ export async function forgotPasswordAction(
     return failure(err, kept(formData, ["email"]));
   }
   return {
-    message: "If an account uses that email, we sent it a link to set a password.",
+    message: "If an account uses that email, we sent it a link to reset the password.",
   };
 }
 

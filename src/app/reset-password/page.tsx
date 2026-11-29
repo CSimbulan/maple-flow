@@ -3,7 +3,7 @@ import type { Metadata } from "next";
 import { AuthCard, AuthLink, AuthLinks } from "@/client/components/AuthCard";
 import { ResetPasswordForm } from "@/client/components/AuthForms";
 
-export const metadata: Metadata = { title: "Choose a Password · Maple Flow" };
+export const metadata: Metadata = { title: "Reset Password · Maple Flow" };
 
 /** Opened from the emailed link; the token is checked when the form is sent. */
 export default async function ResetPasswordPage({
@@ -13,7 +13,7 @@ export default async function ResetPasswordPage({
 }) {
   const { token } = await searchParams;
   return (
-    <AuthCard title="Choose a Password" subtitle="You'll be signed in once it's saved.">
+    <AuthCard title="Reset Password" subtitle="You'll be signed in once it's saved.">
       {token ? (
         <ResetPasswordForm token={token} />
       ) : (

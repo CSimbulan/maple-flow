@@ -141,7 +141,7 @@ export function ResetPasswordForm({ token }: { token: string }) {
           autoFocus
         />
         <Button type="submit" variant="contained" size="large" disabled={pending}>
-          Set Password
+          Reset Password
         </Button>
       </Stack>
     </form>
