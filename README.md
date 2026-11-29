@@ -63,6 +63,13 @@ OAuth apps.
 Run `npm run codegen` after changing the GraphQL schema (`src/server/graphql/`) or any operation in
 `src/client/operations.ts`.
 
+## Deploying
+
+Maple Flow runs on Vercel with a production MongoDB Atlas database, Brevo for email and a custom
+domain. [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md) walks through each account and setting, the
+first check after deploying, monitoring, and what to do if something goes wrong.
+`/api/health` reports whether the server has its settings and reaches the database.
+
 ## Continuous integration
 
 GitHub Actions runs these checks on every pull request and every push to `master`

@@ -18,6 +18,8 @@ import {
   updateName,
 } from "@/server/auth/accounts";
 import { safeReturnPath } from "@/lib/return-path";
+import { configuredSiteUrl } from "@/server/env";
+import { clientIp, FORM_LIMITS, hitLimit, TOO_MANY_FROM_NETWORK } from "@/server/rate-limit";
 import { LINK_COOKIE } from "@/server/auth/link-cookie";
 import { auth, signIn, TOO_MANY_ATTEMPTS } from "@/server/auth/config";
 
@@ -34,13 +36,28 @@ export type FormState = {
   values?: Record<string, string>;
 } | null;
 
-/** The site's address for emailed links: AUTH_URL if set, else this request's own origin. */
+/**
+ * The site's address for emailed links: AUTH_URL or the Vercel deployment's own address (see
+ * configuredSiteUrl), else, locally, this request's origin.
+ */
 async function baseUrl(): Promise<string> {
-  if (process.env.AUTH_URL) return new URL(process.env.AUTH_URL).origin;
+  const configured = configuredSiteUrl();
+  if (configured) return configured;
   const h = await headers();
   const host = h.get("x-forwarded-host") ?? h.get("host") ?? "localhost:3000";
   const proto = h.get("x-forwarded-proto") ?? (host.startsWith("localhost") ? "http" : "https");
   return `${proto}://${host}`;
+}
+
+/**
+ * Whether this visitor has used a form that creates accounts or sends email too often lately
+ * (see FORM_LIMITS). Only applies where the host says who the visitor is.
+ */
+async function overFormLimit(form: keyof typeof FORM_LIMITS): Promise<boolean> {
+  const ip = clientIp(await headers());
+  if (!ip) return false;
+  const { max, windowMs } = FORM_LIMITS[form];
+  return hitLimit(`${form}:${ip}`, max, windowMs);
 }
 
 const field = (formData: FormData, name: string) => {
@@ -88,6 +105,9 @@ export async function signInWithPassword(_prev: FormState, formData: FormData): 
 export async function signUpAction(_prev: FormState, formData: FormData): Promise<FormState> {
   const email = field(formData, "email");
   const password = field(formData, "password");
+  if (await overFormLimit("signUp")) {
+    return { error: TOO_MANY_FROM_NETWORK, values: kept(formData, ["name", "email"]) };
+  }
   try {
     const result = await signUp(
       { name: field(formData, "name"), email, password },
@@ -120,6 +140,9 @@ export async function forgotPasswordAction(
   _prev: FormState,
   formData: FormData,
 ): Promise<FormState> {
+  if (await overFormLimit("passwordEmail")) {
+    return { error: TOO_MANY_FROM_NETWORK, values: kept(formData, ["email"]) };
+  }
   try {
     await requestPasswordEmail(field(formData, "email"), await baseUrl());
   } catch (err) {

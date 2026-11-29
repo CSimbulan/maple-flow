@@ -1,6 +1,7 @@
 // Sends email through Brevo's transactional API (https://developers.brevo.com). With no
 // BREVO_API_KEY (local development, dev:memory, tests), emails aren't sent: they're printed to
 // the server log and kept in memory, where tests and the dev-only /api/dev/last-email read them.
+// In production a missing key is an error instead (see missingProductionEnv).
 // Framework-free, like the GraphQL layer.
 
 import { BRAND, BRAND_GRADIENT } from "../brand";
@@ -21,6 +22,10 @@ function parseSender(from: string): { name?: string; email: string } {
 
 export async function sendEmail(email: Email): Promise<void> {
   const apiKey = process.env.BREVO_API_KEY;
+  if (!apiKey && process.env.NODE_ENV === "production") {
+    // Never print the message in production: its links sign people in or reset passwords.
+    throw new Error("BREVO_API_KEY isn't set, so email can't be sent");
+  }
   if (!apiKey) {
     outbox.push(email);
     if (outbox.length > 20) outbox.shift();

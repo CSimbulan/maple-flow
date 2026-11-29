@@ -267,6 +267,24 @@ The owner's choices; follow them in new UI and ask before departing from them.
 - `e2e/board.spec.ts` signs in with the dev login, opens the General project, creates a board and
   drags cards. Label lookups need `{ exact: true }` (e.g. "List Doing" vs "Drag list Doing").
 
+## Deployment
+
+- Vercel + a production Atlas database + Brevo + a custom domain; the owner's step-by-step guide
+  is `docs/DEPLOYMENT.md`. Vercel deploys `master` to production and each PR to a preview (with
+  its own `maple-flow-preview` database).
+- `missingProductionEnv()` (`src/server/env.ts`) lists unset `MONGODB_URI`, `AUTH_SECRET`,
+  `AUTH_URL` (not on Vercel previews), `BREVO_API_KEY`, `EMAIL_FROM` in production;
+  `src/instrumentation.ts` logs them at startup and `/api/health` returns 503 with them (or if
+  the database doesn't answer).
+- Emailed links use `configuredSiteUrl()`: `AUTH_URL`, else `https://$VERCEL_URL`; request
+  headers only locally. In production `sendEmail` throws without a key instead of logging.
+- Sign-up and Forgot Password allow 5 per hour per visitor IP (`hitLimit` in
+  `src/server/rate-limit.ts`, `RateLimit` TTL collection; IP from `x-forwarded-for`, so no limit
+  locally where there's none).
+- `next.config.ts` sends security headers (no framing, nosniff, referrer and permissions
+  policies, HSTS in production). Branded `not-found.tsx`, `error.tsx` (Next 16 passes `retry`,
+  not `reset`) and `global-error.tsx` (own `<html>`, no MUI).
+
 ## Repository workflow
 
 - **CI** (`.github/workflows/ci.yml`) runs on every PR and push to `master`: Lint & types

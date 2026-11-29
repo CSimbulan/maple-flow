@@ -86,9 +86,17 @@ export function AuthLink({ href, children }: { href: string; children: ReactNode
 }
 
 /** A big button that goes to another page (e.g. "Go to Maple Flow" after confirming). */
-export function AuthButtonLink({ href, children }: { href: string; children: ReactNode }) {
+export function AuthButtonLink({
+  href,
+  children,
+  variant = "contained",
+}: {
+  href: string;
+  children: ReactNode;
+  variant?: "contained" | "outlined";
+}) {
   return (
-    <Button component={Link} href={href} variant="contained" size="large">
+    <Button component={Link} href={href} variant={variant} size="large">
       {children}
     </Button>
   );
