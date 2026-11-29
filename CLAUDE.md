@@ -273,7 +273,8 @@ The owner's choices; follow them in new UI and ask before departing from them.
   is `docs/DEPLOYMENT.md`. Vercel deploys `master` to production and each PR to a preview (with
   its own `maple-flow-preview` database).
 - `missingProductionEnv()` (`src/server/env.ts`) lists unset `MONGODB_URI`, `AUTH_SECRET`,
-  `AUTH_URL` (not on Vercel previews), `BREVO_API_KEY`, `EMAIL_FROM` in production;
+  `AUTH_URL` (not on Vercel previews), `BREVO_API_KEY`, `EMAIL_FROM`, `CONTACT_EMAIL` in
+  production;
   `src/instrumentation.ts` logs them at startup and `/api/health` returns 503 with them (or if
   the database doesn't answer).
 - Emailed links use `configuredSiteUrl()`: `AUTH_URL`, else `https://$VERCEL_URL`; request
@@ -284,6 +285,13 @@ The owner's choices; follow them in new UI and ask before departing from them.
 - `next.config.ts` sends security headers (no framing, nosniff, referrer and permissions
   policies, HSTS in production). Branded `not-found.tsx`, `error.tsx` (Next 16 passes `retry`,
   not `reset`) and `global-error.tsx` (own `<html>`, no MUI).
+
+- `/privacy` and `/terms` (`LegalPage` layout, readable signed out, `CONTACT_EMAIL` via
+  `contactEmail()`, Canada/PIPEDA) describe what the app really stores: user fields, content and
+  activity, emailed-link hashes, wrong-password and per-IP counters, the session/`mf-org`/
+  `mf-link` cookies, localStorage display prefs, and Vercel, Atlas, Brevo, Google, GitHub as
+  processors. Update them (and `UPDATED`) when any of that changes. Every `AuthCard` links them;
+  Create Account says signing up agrees to them; the Account page has a "Your Data" section.
 
 ## Repository workflow
 

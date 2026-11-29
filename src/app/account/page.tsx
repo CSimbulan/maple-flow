@@ -2,6 +2,7 @@ import Alert from "@mui/material/Alert";
 import Paper from "@mui/material/Paper";
 import Typography from "@mui/material/Typography";
 import type { Metadata } from "next";
+import Link from "next/link";
 import type { ReactNode } from "react";
 import { AppShell } from "@/client/components/AppShell";
 import { NameForm, SavePasswordForm } from "@/client/components/AuthForms";
@@ -13,6 +14,7 @@ import { oauthProviders } from "@/server/auth/config";
 import { requireUser } from "@/server/auth/session";
 import { connectDb } from "@/server/db/connect";
 import { UserModel, isEmailVerified, type UserDoc } from "@/server/db/models";
+import { contactEmail } from "@/server/env";
 
 export const metadata: Metadata = { title: "Account · Maple Flow" };
 
@@ -120,6 +122,16 @@ export default async function AccountPage({
               <SavePasswordForm hasPassword={hasPassword} />
             </>
           )}
+        </Section>
+
+        <Section title="Your Data">
+          <Typography variant="body2" color="text.secondary">
+            How Maple Flow handles your information is in the{" "}
+            <Link href="/privacy">Privacy Policy</Link>, and the rules for using it are in the{" "}
+            <Link href="/terms">Terms of Use</Link>. To get a copy of your information or delete
+            your account, email <a href={`mailto:${contactEmail()}`}>{contactEmail()}</a> from{" "}
+            {user.email}.
+          </Typography>
         </Section>
       </PageContainer>
     </AppShell>

@@ -16,6 +16,7 @@ Throughout, replace `yourdomain.com` with your domain.
 | `AUTH_URL`           | `https://yourdomain.com`                                 | Your domain         |
 | `BREVO_API_KEY`      | `xkeysib-…`                                              | Step 4 🔑           |
 | `EMAIL_FROM`         | `Maple Flow <noreply@yourdomain.com>`                    | Step 4              |
+| `CONTACT_EMAIL`      | `privacy@yourdomain.com`                                 | Step 4              |
 | `AUTH_GOOGLE_ID`     | `….apps.googleusercontent.com`                           | Step 5              |
 | `AUTH_GOOGLE_SECRET` | `GOCSPX-…`                                               | Step 5 🔑           |
 | `AUTH_GITHUB_ID`     | `Ov23…`                                                  | Step 6              |
@@ -23,7 +24,7 @@ Throughout, replace `yourdomain.com` with your domain.
 
 Never set `AUTH_DEV_LOGIN` on Vercel (it's ignored in production anyway).
 
-The server checks the first five at startup: if one is missing it says so in Vercel's logs, and
+The server checks the first six at startup: if one is missing it says so in Vercel's logs, and
 `/api/health` reports it.
 
 ## 1. Domain
@@ -68,9 +69,13 @@ everyone out, and sharing it would let a dev cookie work in production.
    out of spam folders.
 2. **Senders → Add a sender**: `noreply@yourdomain.com` (it doesn't need a real inbox). So
    `EMAIL_FROM="Maple Flow <noreply@yourdomain.com>"`.
-3. **SMTP & API → API Keys → Generate a new API key** named `maple-flow-production`. That's
+3. **A contact address that reaches you**, e.g. `privacy@yourdomain.com` forwarded to your own
+   inbox (most registrars, and Cloudflare Email Routing, forward for free). It's shown publicly
+   on the Privacy Policy, Terms of Use and Account pages as where people ask about their data or
+   ask to delete their account. That's `CONTACT_EMAIL`.
+4. **SMTP & API → API Keys → Generate a new API key** named `maple-flow-production`. That's
    `BREVO_API_KEY` 🔑.
-4. **Settings → Security → Authorized IPs**: turn **off** "Block unknown IP addresses". Vercel's
+5. **Settings → Security → Authorized IPs**: turn **off** "Block unknown IP addresses". Vercel's
    addresses change, so with it on, Brevo refuses every email the live site sends. (Sign-up still
    works, but nobody gets their confirmation link.)
 
@@ -86,9 +91,9 @@ In [Google Cloud Console](https://console.cloud.google.com) → **APIs & Service
    - Authorized JavaScript origins: `https://yourdomain.com`
    - Authorized redirect URIs: `https://yourdomain.com/api/auth/callback/google`
 2. **OAuth consent screen** (Branding): app name, support email, your logo, the home page
-   `https://yourdomain.com`, and a **privacy policy** URL (Google requires one before anyone
-   outside your test users can sign in; see Suggestions). Add `yourdomain.com` as an authorized
-   domain.
+   `https://yourdomain.com`, the privacy policy `https://yourdomain.com/privacy` and the terms of
+   service `https://yourdomain.com/terms` (Google requires the privacy policy before anyone
+   outside your test users can sign in). Add `yourdomain.com` as an authorized domain.
 3. **Audience → Publish app**. Until it's published, only the test users you list can sign in
    with Google. Maple Flow asks only for basic profile and email, so Google doesn't need a
    review.
@@ -118,7 +123,7 @@ OAuth App**:
    data:
    - `MONGODB_URI` → the `maple-flow-preview` database
    - `AUTH_SECRET` → its own secret
-   - `BREVO_API_KEY` and `EMAIL_FROM` → the same as production is fine
+   - `BREVO_API_KEY`, `EMAIL_FROM` and `CONTACT_EMAIL` → the same as production is fine
    - no `AUTH_URL` (previews use their own address) and no Google/GitHub keys (their callback
      URLs can't match a preview's changing address; password sign-in works there)
 4. **Deploy**. Then **Settings → Domains → Add** `yourdomain.com` (and `www.yourdomain.com`,
@@ -136,15 +141,16 @@ From then on:
 On `https://yourdomain.com`:
 
 1. Open `/api/health`: it should say `{"ok":true}`. If not, it names what's missing.
-2. **Create Account** with a real email you can read. The confirmation email should arrive within
+2. Open `/privacy` and `/terms`: your `CONTACT_EMAIL` shows in them (not `privacy@example.com`).
+3. **Create Account** with a real email you can read. The confirmation email should arrive within
    a minute and not in spam; open its link.
-3. Sign out, then sign in with **Google** and with **GitHub** (same email = same account).
-4. Make a board, add cards, drag one, open and edit one, Import and Export Cards.
-5. **Forgot Password** for your account: the email arrives and its link works.
-6. Open a made-up address like `/nonsense`: the Maple Flow "Page Not Found" card shows.
-7. Run `curl -I https://yourdomain.com/signin` and check for `strict-transport-security`,
+4. Sign out, then sign in with **Google** and with **GitHub** (same email = same account).
+5. Make a board, add cards, drag one, open and edit one, Import and Export Cards.
+6. **Forgot Password** for your account: the email arrives and its link works.
+7. Open a made-up address like `/nonsense`: the Maple Flow "Page Not Found" card shows.
+8. Run `curl -I https://yourdomain.com/signin` and check for `strict-transport-security`,
    `x-frame-options: DENY` and `x-content-type-options: nosniff`.
-8. In Vercel → **Logs**, check there are no errors.
+9. In Vercel → **Logs**, check there are no errors.
 
 ## 9. Keeping an eye on it
 
@@ -168,9 +174,10 @@ On `https://yourdomain.com`:
 
 - **Backups.** Atlas M0 has none. Either move to **Flex** (about $8/month, daily snapshots) or
   add a scheduled GitHub Action that runs `mongodump` and stores the archive.
-- **Privacy policy and terms pages** (`/privacy`, `/terms`). Google's consent screen needs the
-  privacy policy; a short page saying what's stored (name, email, boards) and how to delete an
-  account is enough to start.
+- **Read the Privacy Policy and Terms of Use** (`/privacy`, `/terms`) and adjust anything that
+  doesn't fit. They describe what the app actually stores, but they're a plain-language starting
+  point, not legal advice; have a lawyer look at them if Maple Flow grows or takes payments. When
+  you change them, update the date (`UPDATED` in each page).
 - **Error tracking.** Sentry's free tier records crashes in users' browsers and on the server,
   with stack traces. Next's `instrumentation.ts` already exists to hook it into.
 - **GraphQL limits.** A query depth/cost limit (e.g. GraphQL Armor) and turning off
@@ -178,7 +185,9 @@ On `https://yourdomain.com`:
 - **A full Content Security Policy** with nonces, on top of the headers already sent.
 - **Vercel plan.** Hobby is free but for non-commercial use; Pro ($20/month) if the app ever
   makes money or you add teammates.
-- **Account deletion and data export** for users, which privacy laws (GDPR, PIPEDA) expect.
+- **Self-service account deletion and data export.** Until then the Privacy Policy promises
+  deletion within 30 days of an email to `CONTACT_EMAIL`; a "Delete Account" button on the
+  Account page would make that automatic.
 - **The remaining user-test cards** (`context/user-test-issues.json`, importable with Import
   Cards), especially due-date years and overdue styling, Undo after archiving, and an email when
   someone is added to a board.

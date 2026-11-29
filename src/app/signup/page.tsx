@@ -1,4 +1,6 @@
+import Typography from "@mui/material/Typography";
 import type { Metadata } from "next";
+import Link from "next/link";
 import { redirect } from "next/navigation";
 import { AuthCard, AuthLink, AuthLinks } from "@/client/components/AuthCard";
 import { SignUpForm } from "@/client/components/AuthForms";
@@ -20,6 +22,10 @@ export default async function SignUpPage() {
     >
       <OAuthButtons />
       <SignUpForm />
+      <Typography variant="body2" color="text.secondary" sx={{ textAlign: "center" }}>
+        By creating an account, you agree to the <Link href="/terms">Terms of Use</Link> and{" "}
+        <Link href="/privacy">Privacy Policy</Link>.
+      </Typography>
       <AuthLinks>
         <AuthLink href="/signin">Sign In Instead</AuthLink>
       </AuthLinks>

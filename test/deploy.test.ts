@@ -5,7 +5,7 @@ import { GET as health } from "../src/app/api/health/route";
 import { connectDb } from "../src/server/db/connect";
 import { RateLimitModel } from "../src/server/db/models";
 import { sendEmail } from "../src/server/email";
-import { configuredSiteUrl, missingProductionEnv } from "../src/server/env";
+import { configuredSiteUrl, contactEmail, missingProductionEnv } from "../src/server/env";
 import { clientIp, hitLimit } from "../src/server/rate-limit";
 
 let mongo: MongoMemoryServer;
@@ -33,6 +33,7 @@ const PRODUCTION = {
   AUTH_URL: "https://mapleflow.app",
   BREVO_API_KEY: "k",
   EMAIL_FROM: "Maple Flow <noreply@mapleflow.app>",
+  CONTACT_EMAIL: "privacy@mapleflow.app",
 };
 
 describe("production settings", () => {
@@ -46,6 +47,13 @@ describe("production settings", () => {
     expect(missingProductionEnv({ ...PRODUCTION, AUTH_URL: "", VERCEL_ENV: "preview" })).toEqual(
       [],
     );
+  });
+
+  it("shows the contact email, with a placeholder locally", () => {
+    expect(contactEmail({ CONTACT_EMAIL: " privacy@mapleflow.app " })).toBe(
+      "privacy@mapleflow.app",
+    );
+    expect(contactEmail({})).toBe("privacy@example.com");
   });
 
   it("builds emailed links from AUTH_URL, then the Vercel address, never a request header", () => {

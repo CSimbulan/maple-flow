@@ -58,6 +58,15 @@ export function AuthCard({
             {subtitle && <Typography color="text.secondary">{subtitle}</Typography>}
           </Box>
           {children}
+          {/* Small and last, on every signed-out page (Google's consent screen links here too). */}
+          <Stack
+            direction="row"
+            spacing={2}
+            sx={{ justifyContent: "center", "& a": { fontSize: 12, color: "text.secondary" } }}
+          >
+            <Link href="/privacy">Privacy Policy</Link>
+            <Link href="/terms">Terms of Use</Link>
+          </Stack>
         </Stack>
       </Paper>
     </Box>

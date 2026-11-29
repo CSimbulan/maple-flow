@@ -13,9 +13,17 @@ const isVercelPreview = (env: Env) => env.VERCEL_ENV === "preview";
  */
 export function missingProductionEnv(env: Env = process.env): string[] {
   if (!isProduction(env)) return [];
-  const required = ["MONGODB_URI", "AUTH_SECRET", "BREVO_API_KEY", "EMAIL_FROM"];
+  const required = ["MONGODB_URI", "AUTH_SECRET", "BREVO_API_KEY", "EMAIL_FROM", "CONTACT_EMAIL"];
   if (!isVercelPreview(env)) required.push("AUTH_URL");
   return required.filter((name) => !env[name]?.trim());
+}
+
+/**
+ * Where people write about privacy, their account or the terms (shown on /privacy and /terms).
+ * Required in production; locally a placeholder stands in.
+ */
+export function contactEmail(env: Env = process.env): string {
+  return env.CONTACT_EMAIL?.trim() || "privacy@example.com";
 }
 
 /**
