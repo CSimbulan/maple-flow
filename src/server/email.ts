@@ -3,6 +3,8 @@
 // the server log and kept in memory, where tests and the dev-only /api/dev/last-email read them.
 // Framework-free, like the GraphQL layer.
 
+import { BRAND, BRAND_GRADIENT } from "../brand";
+
 export type Email = { to: string; subject: string; text: string; html: string };
 
 /**
@@ -47,7 +49,15 @@ export async function sendEmail(email: Email): Promise<void> {
 
 const escapeHtml = (s: string) => s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 
-/** A short email with one button-style link. */
+/** Where the emailed logo is served (public/email/maple-logo.png, rendered from icon.svg). */
+export const EMAIL_LOGO_PATH = "/email/maple-logo.png";
+
+/**
+ * A short email with one button-style link, laid out like the sign-in page: a card with the
+ * brand strip, the logo and "Maple Flow" on top. Tables and inline styles, as email clients
+ * expect. The logo is a PNG on the site (most clients block SVG and data: images), so it shows
+ * once the site is reachable from the internet; until then the alt text stands in.
+ */
 function linkEmail(
   to: string,
   subject: string,
@@ -56,15 +66,32 @@ function linkEmail(
   url: string,
   outro: string,
 ): Email {
+  const logo = new URL(EMAIL_LOGO_PATH, url).toString();
+  const muted = "font-size:13px;line-height:1.5;color:#666";
   return {
     to,
     subject,
-    text: `${intro}\n\n${action}: ${url}\n\n${outro}`,
-    html: `<!doctype html><html><body style="font-family:system-ui,sans-serif;color:#222;line-height:1.5">
-<p>${escapeHtml(intro)}</p>
-<p><a href="${escapeHtml(url)}" style="display:inline-block;padding:10px 18px;background:#c62828;color:#fff;border-radius:6px;text-decoration:none;font-weight:600">${escapeHtml(action)}</a></p>
-<p style="font-size:13px;color:#666">Or paste this link into your browser:<br>${escapeHtml(url)}</p>
-<p style="font-size:13px;color:#666">${escapeHtml(outro)}</p>
+    text: `Maple Flow\n\n${intro}\n\n${action}: ${url}\n\n${outro}`,
+    html: `<!doctype html>
+<html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width"></head>
+<body style="margin:0;padding:0;background:#f5f5f5">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#f5f5f5">
+<tr><td align="center" style="padding:24px 12px">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:480px;background:#ffffff;border-radius:8px;overflow:hidden;font-family:system-ui,-apple-system,'Segoe UI',Roboto,sans-serif;color:#222">
+<tr><td style="height:6px;line-height:6px;font-size:0;background-color:${BRAND.red};background-image:${BRAND_GRADIENT}">&nbsp;</td></tr>
+<tr><td align="center" style="padding:28px 32px 8px">
+<img src="${escapeHtml(logo)}" width="64" height="64" alt="Maple Flow" style="display:block;width:64px;height:64px;border:0">
+<div style="margin-top:10px;font-size:24px;font-weight:700;color:${BRAND.red}">Maple Flow</div>
+</td></tr>
+<tr><td style="padding:16px 32px 28px;font-size:15px;line-height:1.5">
+<p style="margin:0 0 20px">${escapeHtml(intro)}</p>
+<p style="margin:0 0 20px;text-align:center"><a href="${escapeHtml(url)}" style="display:inline-block;padding:11px 22px;background:${BRAND.red};color:#ffffff;border-radius:6px;text-decoration:none;font-weight:600">${escapeHtml(action)}</a></p>
+<p style="margin:0 0 12px;${muted}">Or paste this link into your browser:<br><span style="word-break:break-all">${escapeHtml(url)}</span></p>
+<p style="margin:0;${muted}">${escapeHtml(outro)}</p>
+</td></tr>
+</table>
+</td></tr>
+</table>
 </body></html>`,
   };
 }
