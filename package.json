@@ -48,7 +48,7 @@
     "@types/node": "^22.20.7",
     "@types/react": "^19",
     "@types/react-dom": "^19",
-    "eslint": "^9",
+    "eslint": "^10",
     "eslint-config-next": "16.4.6",
     "eslint-config-prettier": "^10.1.9",
     "mongodb-memory-server": "^11.4.0",
