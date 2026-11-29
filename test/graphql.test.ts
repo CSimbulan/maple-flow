@@ -1425,6 +1425,65 @@ describe("moving all cards", () => {
   });
 });
 
+describe("importing cards", () => {
+  const IMPORT = `mutation ($l: ID!, $cards: [ImportCardInput!]!) {
+    importCards(listId: $l, cards: $cards) {
+      cards { title description priority dueDate tags { name } }
+    }
+  }`;
+
+  it("adds the file's cards to the bottom of the list, matching tags by name", async () => {
+    const board = await newBoard();
+    const [todo] = board.lists;
+    await addCards(ann, todo.id, ["Already here"]);
+    const { importCards } = await run(ann, IMPORT, {
+      l: todo.id,
+      cards: [
+        {
+          title: "  Fix login ",
+          description: "Steps…",
+          tags: ["bug", "Not On This Board", "BUG"],
+          priority: "HIGH",
+          dueDate: "2026-12-01",
+        },
+        { title: "Plain card" },
+      ],
+    });
+    expect(importCards.cards).toEqual([
+      { title: "Already here", description: "", priority: null, dueDate: null, tags: [] },
+      {
+        title: "Fix login",
+        description: "Steps…",
+        priority: "HIGH",
+        dueDate: "2026-12-01T00:00:00.000Z",
+        tags: [{ name: "Bug" }],
+      },
+      { title: "Plain card", description: "", priority: null, dueDate: null, tags: [] },
+    ]);
+
+    const FEED = `query ($id: ID!) { card(id: $id) { activity { kind to } } }`;
+    const activity = (await run(ann, FEED, { id: await cardId(board.id, "Fix login") })).card
+      .activity;
+    expect(activity[0]).toEqual({ kind: "CREATED", to: "To do" });
+  });
+
+  it("rejects bad files and people who can't open the board", async () => {
+    const board = await newBoard();
+    const [todo] = board.lists;
+    const bad = (cards: unknown[]) => errorCode(run(ann, IMPORT, { l: todo.id, cards }));
+    expect(await bad([])).toBe("BAD_USER_INPUT");
+    expect(await bad([{ title: "   " }])).toBe("BAD_USER_INPUT");
+    expect(await bad([{ title: "A", dueDate: "next week" }])).toBe("BAD_USER_INPUT");
+    expect(await bad(Array.from({ length: 201 }, (_, i) => ({ title: `Card ${i}` })))).toBe(
+      "BAD_USER_INPUT",
+    );
+    expect(await errorCode(run(bob, IMPORT, { l: todo.id, cards: [{ title: "A" }] }))).toBe(
+      "NOT_FOUND",
+    );
+    expect(await CardModel.countDocuments({ listId: todo.id })).toBe(0);
+  });
+});
+
 describe("home page", () => {
   const RECENT = `{ recentBoards { title lastActivityAt } }`;
   const ASSIGNED = `{ assignedCards { title dueDate board { title } list { title } } }`;

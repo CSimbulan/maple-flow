@@ -6,6 +6,7 @@ import { initialPositions, insertIndex, planInsert, positionsAfter } from "../..
 import { sortCards, type SortableCard } from "../../lib/card-sort";
 import { PRIORITIES } from "../../lib/priority";
 import { DEFAULT_TAGS } from "../../lib/tags";
+import { cardFileSchema, normalizeCards } from "../../lib/card-file";
 import {
   ActivityModel,
   BoardModel,
@@ -203,6 +204,17 @@ export function buildSchema() {
   defineTypes(parts);
   defineWorkspaceSchema(parts);
   defineCommentSchema(parts);
+
+  // One card of an imported file (see src/lib/card-file.ts).
+  const ImportCardInput = builder.inputType("ImportCardInput", {
+    fields: (t) => ({
+      title: t.string({ required: true }),
+      description: t.string(),
+      tags: t.stringList({ description: "Tag names; ones the board doesn't have are skipped." }),
+      priority: t.field({ type: PriorityEnum }),
+      dueDate: t.string({ description: "A calendar date, YYYY-MM-DD." }),
+    }),
+  });
 
   builder.queryType({
     fields: (t) => ({
@@ -570,6 +582,54 @@ export function buildSchema() {
           });
           const board = (await ctx.loaders.boardById.load(list.boardId.toString()))!;
           await logActivity(ctx, card, creationEntries(list.title, details, await tagsOf(board)));
+          return list;
+        },
+      }),
+      importCards: t.field({
+        type: ListRef,
+        description:
+          "Add cards from an imported file at the bottom of a list, in the file's order. Tags " +
+          "match the board's by name; other names are skipped.",
+        args: {
+          listId: t.arg.id({ required: true }),
+          cards: t.arg({ type: [ImportCardInput], required: true }),
+        },
+        resolve: async (_root, args, ctx) => {
+          const list = await requireList(ctx, args.listId);
+          const cards = normalizeCards(parse(cardFileSchema, args.cards));
+          const board = (await ctx.loaders.boardById.load(list.boardId.toString()))!;
+          const tags = await tagsOf(board);
+          const last = await CardModel.findOne({ listId: list._id, archived: false })
+            .sort({ position: -1 })
+            .select({ position: 1 })
+            .lean<{ position: string }>();
+          const positions = positionsAfter(last?.position ?? null, cards.length);
+          const docs = cards.map((c, i) => {
+            const tagIds = (c.tags ?? []).flatMap((name) => {
+              const tag = tags.find((t) => sameTagName(t.name, name));
+              return tag ? [tag._id] : [];
+            });
+            const details: Record<string, unknown> = {
+              ...(c.description ? { description: c.description } : {}),
+              ...(tagIds.length ? { tagIds: [...new Set(tagIds.map(String))] } : {}),
+              ...(c.priority ? { priority: c.priority } : {}),
+              ...(c.dueDate ? { dueDate: new Date(c.dueDate) } : {}),
+            };
+            return { details, title: c.title, position: positions[i] };
+          });
+          const created = await CardModel.insertMany(
+            docs.map((d) => ({
+              ...d.details,
+              title: d.title,
+              position: d.position,
+              boardId: list.boardId,
+              listId: list._id,
+            })),
+          );
+          for (const [i, card] of created.entries()) {
+            await logActivity(ctx, card, creationEntries(list.title, docs[i].details, tags));
+          }
+          ctx.loaders.cardsByList.clear(list._id.toString());
           return list;
         },
       }),

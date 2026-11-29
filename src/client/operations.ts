@@ -307,6 +307,17 @@ export const CreateCardMutation = graphql(`
   }
 `);
 
+export const ImportCardsMutation = graphql(`
+  mutation ImportCards($listId: ID!, $cards: [ImportCardInput!]!) {
+    importCards(listId: $listId, cards: $cards) {
+      id
+      cards {
+        ...CardFields
+      }
+    }
+  }
+`);
+
 export const UpdateCardMutation = graphql(`
   mutation UpdateCard(
     $id: ID!

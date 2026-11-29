@@ -186,6 +186,18 @@ type FavoritePayload {
   workspace: Workspace
 }
 
+input ImportCardInput {
+  description: String
+
+  """A calendar date, YYYY-MM-DD."""
+  dueDate: String
+  priority: Priority
+
+  """Tag names; ones the board doesn't have are skipped."""
+  tags: [String!]
+  title: String!
+}
+
 type List {
   archived: Boolean!
   boardId: ID!
@@ -274,6 +286,11 @@ type Mutation {
   Permanently delete a workspace with all its projects, boards and cards.
   """
   deleteWorkspace(id: ID!): ID!
+
+  """
+  Add cards from an imported file at the bottom of a list, in the file's order. Tags match the board's by name; other names are skipped.
+  """
+  importCards(cards: [ImportCardInput!]!, listId: ID!): List!
 
   """
   Move every active card in a list to the bottom of another list on the same board, keeping their order. Each card's activity records the move.

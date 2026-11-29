@@ -203,6 +203,10 @@ replaced by tags and are no longer read.
   client (`src/lib/card-search.ts`). "Show on Board" scrolls to the card (`data-card-id`,
   `scrollIntoView`) and gives it `CARD_HIGHLIGHT_CLASS`, whose fading border and `boardTint`
   background are styled by the list (`cardHighlightSx`); `onAnimationEnd` clears it.
+- **Import / Export Cards** (list menu): a JSON array of `{ title, description?, tags?,
+priority?, dueDate? }` (`src/lib/card-file.ts`, shared with the `importCards` mutation). Tags go
+  by name; names the board lacks are skipped and the import preview says so. Export builds the
+  file in the browser; import adds at most 200 cards to the bottom of the list.
 - Codegen uses the client preset with fragment masking off; import typed documents from
   `src/client/operations.ts`.
 - Brand colors are in `src/brand.ts`; every color behind white text keeps ≥4.5:1 contrast.

@@ -419,6 +419,7 @@ function BoardCanvas({ board }: { board: Board }) {
                   cardsById={cardsById}
                   accent={accent}
                   lists={board.lists}
+                  tags={board.tags}
                   onOpenCard={setOpenCardId}
                   onAddCard={openNewCard}
                   showCount={showCardCounts}

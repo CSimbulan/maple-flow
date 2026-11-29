@@ -27,6 +27,7 @@ import {
   SortListMutation,
   UpdateListColorMutation,
 } from "../operations";
+import { cardFileName, toCardFile } from "@/lib/card-file";
 import { CARD_SORTS, CARD_SORT_LABELS, type CardSort } from "@/lib/card-sort";
 import { BRAND } from "@/brand";
 import { LIST_COLORS } from "@/lib/list-colors";
@@ -37,6 +38,7 @@ import { DragHandle } from "./DragHandle";
 import { ColorSwatches } from "./ColorSwatches";
 import { ConfirmDelete } from "./ConfirmDelete";
 import { EditableTitle } from "./EditableTitle";
+import { ImportCardsDialog } from "./ImportCardsDialog";
 
 /**
  * On phones a list fills most of the screen with the next one peeking in, and the board snaps
@@ -71,6 +73,7 @@ export const ListColumn = memo(function ListColumn({
   cardsById,
   accent,
   lists,
+  tags,
   onOpenCard,
   onAddCard,
   showCount = true,
@@ -89,6 +92,8 @@ export const ListColumn = memo(function ListColumn({
   showCount?: boolean;
   /** All of the board's lists, in board order (this one is left out for Move All Cards). */
   lists: { id: string; title: string; color: string }[];
+  /** The board's tags, which Import Cards matches the file's tag names against. */
+  tags: readonly { name: string }[];
   cardIds: string[];
   cardsById: Map<string, BoardCard>;
   /** The board's color, for the line under each card's title. */
@@ -154,7 +159,19 @@ export const ListColumn = memo(function ListColumn({
   };
   const [deleteList, deleting] = useDeleteList();
   const [confirmDelete, setConfirmDelete] = useState(false);
+  const [importing, setImporting] = useState(false);
   const cardCount = list.cards.length;
+
+  // Export Cards: the list's cards, in order, as a JSON file in the Import Cards format.
+  const exportCards = () => {
+    const json = JSON.stringify(toCardFile(list.cards), null, 2);
+    const url = URL.createObjectURL(new Blob([`${json}\n`], { type: "application/json" }));
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = cardFileName(list.title);
+    a.click();
+    URL.revokeObjectURL(url);
+  };
 
   const run = (p: Promise<unknown>) => p.catch((err) => notify(errorMessage(err)));
 
@@ -248,6 +265,24 @@ export const ListColumn = memo(function ListColumn({
         <MenuItem
           onClick={() => {
             setMenuAnchor(null);
+            setImporting(true);
+          }}
+        >
+          Import Cards
+        </MenuItem>
+        <MenuItem
+          disabled={list.cards.length === 0}
+          onClick={() => {
+            setMenuAnchor(null);
+            exportCards();
+          }}
+        >
+          Export Cards
+        </MenuItem>
+        <Divider />
+        <MenuItem
+          onClick={() => {
+            setMenuAnchor(null);
             run(archiveList({ variables: { id: list.id } }));
           }}
         >
@@ -336,6 +371,9 @@ export const ListColumn = memo(function ListColumn({
           </MenuItem>
         ))}
       </Menu>
+      {importing && (
+        <ImportCardsDialog list={list} boardTags={tags} onClose={() => setImporting(false)} />
+      )}
       <ConfirmDelete
         open={confirmDelete}
         title={`Delete List “${list.title}”?`}
