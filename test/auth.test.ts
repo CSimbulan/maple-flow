@@ -357,23 +357,38 @@ describe("names and avatars", () => {
   });
 });
 
-describe("unlinking Google or GitHub", () => {
-  /** Ann with Google and GitHub, and optionally a password. */
+describe("unlinking and linking Google or GitHub", () => {
+  const GOOGLE_ID = "google-ann-1";
+  const GITHUB_ID = "github-ann-1";
+
+  /** Ann with Google and GitHub (both matched by email), and optionally a password. */
   async function ann(password = false) {
-    await recordSignIn("ann@example.com", "google", { name: "Ann", image: "g.png" });
-    await recordSignIn("ann@example.com", "github", { name: "Ann", image: "h.png" });
+    await recordSignIn("ann@example.com", "google", { name: "Ann", image: "g.png" }, GOOGLE_ID);
+    await recordSignIn("ann@example.com", "github", { name: "Ann", image: "h.png" }, GITHUB_ID);
     const user = await userByEmail("ann@example.com");
     if (password) await setPassword(user._id.toString(), "ann password 1");
     return user._id.toString();
   }
 
-  it("refuses that provider's sign-ins until it's linked again, keeping the avatar", async () => {
+  it("remembers the Google or GitHub account that matched by email", async () => {
+    await ann();
+    const user = await userByEmail("ann@example.com");
+    expect(user.linkedAccounts?.map((a) => a.key).sort()).toEqual([
+      `github:${GITHUB_ID}`,
+      `google:${GOOGLE_ID}`,
+    ]);
+  });
+
+  it("refuses an unlinked provider's sign-ins, keeping the avatar", async () => {
     const id = await ann();
     await unlinkProvider(id, "google");
-    expect(await allowOAuthSignIn("google", "ann@example.com", undefined)).toBe("unlinked");
-    expect(await allowOAuthSignIn("github", "Ann@Example.com", undefined)).toBe(true);
+    expect(await allowOAuthSignIn("google", GOOGLE_ID, "ann@example.com", undefined)).toBe(
+      "unlinked",
+    );
+    expect(await allowOAuthSignIn("github", GITHUB_ID, "Ann@Example.com", undefined)).toBe(true);
     const user = await userByEmail("ann@example.com");
     expect(user.image).toBe("g.png");
+    expect(user.linkedAccounts?.map((a) => a.provider)).toEqual(["github"]);
     expect(activeSignInMethods(user)).toEqual(["github"]);
   });
 
@@ -391,11 +406,66 @@ describe("unlinking Google or GitHub", () => {
     const id = await ann(true);
     await unlinkProvider(id, "google");
     const cookie = await startLink(id, "google");
-    expect(await allowOAuthSignIn("google", "ann@example.com", cookie)).toBe(true);
+    expect(await allowOAuthSignIn("google", GOOGLE_ID, "ann@example.com", cookie)).toBe(true);
     expect(activeSignInMethods(await userByEmail("ann@example.com"))).toContain("google");
     // The link request is used up.
     await unlinkProvider(id, "google");
-    expect(await allowOAuthSignIn("google", "ann@example.com", cookie)).toBe("unlinked");
+    expect(await allowOAuthSignIn("google", GOOGLE_ID, "ann@example.com", cookie)).toBe("unlinked");
+  });
+
+  it("links a Google account with a different email, which then signs in here", async () => {
+    const id = await ann(true);
+    const cookie = await startLink(id, "google");
+    expect(await allowOAuthSignIn("google", "google-work", "ann@work.example", cookie)).toBe(true);
+    // Signing in with it (now or later, even without the cookie) reaches Ann's account...
+    const state = await recordSignIn(
+      "ann@work.example",
+      "google",
+      { name: "Ann W" },
+      "google-work",
+    );
+    expect(state.uid).toBe(id);
+    expect(await allowOAuthSignIn("google", "google-work", "ann@work.example", undefined)).toBe(
+      true,
+    );
+    // ...and creates no account for the work email. It replaced her personal Google account.
+    expect(await UserModel.exists({ email: "ann@work.example" })).toBeNull();
+    const user = await userByEmail("ann@example.com");
+    expect(user.linkedAccounts?.find((a) => a.provider === "google")).toMatchObject({
+      providerAccountId: "google-work",
+      email: "ann@work.example",
+    });
+  });
+
+  it("keeps a linked account when another matches by email", async () => {
+    const id = await ann(true);
+    await allowOAuthSignIn(
+      "google",
+      "google-work",
+      "ann@work.example",
+      await startLink(id, "google"),
+    );
+    // She signs in from the sign-in page with her personal Google (matches her email)...
+    expect((await recordSignIn("ann@example.com", "google", {}, GOOGLE_ID)).uid).toBe(id);
+    // ...and her work Google still signs in to her account.
+    expect((await recordSignIn("ann@work.example", "google", {}, "google-work")).uid).toBe(id);
+    expect(await UserModel.exists({ email: "ann@work.example" })).toBeNull();
+  });
+
+  it("won't link a Google account that already signs in to someone else", async () => {
+    const id = await ann(true);
+    // Bob signs in with his Google account (matched by his email).
+    await recordSignIn("bob@example.com", "google", { name: "Bob" }, "google-bob");
+    const cookie = await startLink(id, "google");
+    expect(await allowOAuthSignIn("google", "google-bob", "bob@example.com", cookie)).toBe(
+      "already-linked",
+    );
+    // Bob's account from before linked accounts were recorded: refused by its email too.
+    await UserModel.create({ email: "cat@example.com", name: "Cat", signInMethods: ["google"] });
+    const again = await startLink(id, "google");
+    expect(await allowOAuthSignIn("google", "google-cat", "cat@example.com", again)).toBe(
+      "already-linked",
+    );
   });
 
   it("ignores forged, expired or other-provider link cookies", async () => {
@@ -403,21 +473,19 @@ describe("unlinking Google or GitHub", () => {
     await unlinkProvider(id, "google");
     const real = await startLink(id, "google");
     const forged = `google.${id}.not-the-token`;
-    expect(await allowOAuthSignIn("google", "ann@example.com", forged)).toBe("unlinked");
+    expect(await allowOAuthSignIn("google", GOOGLE_ID, "ann@example.com", forged)).toBe("unlinked");
     expect(
-      await allowOAuthSignIn("google", "ann@example.com", real.replace("google", "github")),
+      await allowOAuthSignIn(
+        "google",
+        GOOGLE_ID,
+        "ann@example.com",
+        real.replace("google", "github"),
+      ),
     ).toBe("unlinked");
     await UserModel.updateOne(
       { _id: id },
       { $set: { "linkRequest.expiresAt": new Date(Date.now() - 1000) } },
     );
-    expect(await allowOAuthSignIn("google", "ann@example.com", real)).toBe("unlinked");
-  });
-
-  it("won't switch accounts when the Link comes back with someone else's email", async () => {
-    const id = await ann(true);
-    await recordSignIn("bob@example.com", "google", { name: "Bob" });
-    const cookie = await startLink(id, "google");
-    expect(await allowOAuthSignIn("google", "bob@example.com", cookie)).toBe("link-mismatch");
+    expect(await allowOAuthSignIn("google", GOOGLE_ID, "ann@example.com", real)).toBe("unlinked");
   });
 });

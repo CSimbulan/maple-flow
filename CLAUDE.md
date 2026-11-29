@@ -114,6 +114,11 @@ reported, never thrown, so sign-up still works.
   has a provider photo (`avatarChosenAt: null`; missing = an older account, never asked); the
   Account page switches it any time (`chooseAvatar`). Pages read the name and avatar from the
   database in `requireUser`, not from the session, so they match whichever way someone signed in.
+- **Linked accounts**: `linkedAccounts` records which Google/GitHub account (`key`
+  `provider:providerAccountId`, unique across users) signs in to a user. A sign-in is resolved by
+  that first, then by email; an email match is recorded unless a manually linked one exists.
+  Link on the Account page attaches the account it comes back with even if its email differs,
+  unless it already signs in to another user (`already-linked`).
 - **Unlinking**: the Account page can switch Google/GitHub off (`unlinkedProviders`;
   `unlinkProvider` refuses the last way to sign in). The `signIn` callback refuses an unlinked
   provider (`allowOAuthSignIn`) unless the sign-in is a Link started on the Account page: the

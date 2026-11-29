@@ -72,23 +72,28 @@ export default async function AccountPage({
 
         <Section title="Sign-In Methods">
           <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
-            They all lead to this account as long as they use {user.email}.
+            Google and GitHub sign in here when they use {user.email}, or when you link them below
+            (a linked one can use a different email).
           </Typography>
           {linked && (
             <Alert severity="success" sx={{ mb: 2 }}>
-              {providerName(linked)} is linked. You can sign in with it again.
+              {providerName(linked)} is linked. You can now sign in with it.
             </Alert>
           )}
-          {error === "LinkMismatch" && (
+          {error === "AlreadyLinked" && (
             <Alert severity="error" sx={{ mb: 2 }}>
-              That {providerName(provider)} account uses a different email, so it wasn&apos;t
-              linked. Sign in to {providerName(provider)} with {user.email} and try again.
+              That {providerName(provider)} account already signs in to another Maple Flow account,
+              so it wasn&apos;t linked. Unlink it there first, or link a different one.
             </Alert>
           )}
           <SignInMethods
             providers={oauthProviders.map((p) => ({
               ...p,
               status: unlinked.has(p.id) ? "unlinked" : methods.has(p.id) ? "linked" : "unused",
+              // Shown when it's a different address from the account's own.
+              linkedEmail:
+                user.linkedAccounts?.find((a) => a.provider === p.id && a.email !== user.email)
+                  ?.email ?? null,
             }))}
             hasPassword={hasPassword}
             activeCount={activeSignInMethods(user).length}

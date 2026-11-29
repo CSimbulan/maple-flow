@@ -41,7 +41,22 @@ export interface UserDoc extends Timestamps {
   unlinkedProviders?: AvatarProvider[];
   /** A Link started on the Account page, checked when the provider sends them back. */
   linkRequest?: { provider: AvatarProvider; tokenHash: string; expiresAt: Date } | null;
+  /**
+   * The Google and GitHub accounts that sign in to this one, by the provider's own account id
+   * (at most one per provider). Its email may differ from the user's when linked from the
+   * Account page. One provider account belongs to one user (unique index).
+   */
+  linkedAccounts?: LinkedAccount[];
 }
+
+export type LinkedAccount = {
+  provider: AvatarProvider;
+  providerAccountId: string;
+  /** `${provider}:${providerAccountId}`, unique across users (see linkedAccountKey). */
+  key: string;
+  /** The provider account's email when it was linked, to show on the Account page. */
+  email: string;
+};
 
 /** Sign-in providers whose profile photo can be an avatar. */
 export const AVATAR_PROVIDERS = ["google", "github"] as const;
@@ -219,9 +234,25 @@ const userSchema = new Schema<UserDoc>(
     avatarChosenAt: { type: Date },
     unlinkedProviders: { type: [String], default: undefined },
     linkRequest: { provider: String, tokenHash: String, expiresAt: Date },
+    linkedAccounts: {
+      type: [
+        { _id: false, provider: String, providerAccountId: String, key: String, email: String },
+      ],
+      default: undefined,
+    },
   },
   { timestamps: true },
 );
+
+// A Google or GitHub account links to at most one user. One combined key per entry: a compound
+// index over two fields of the same array would pair values across entries.
+userSchema.index(
+  { "linkedAccounts.key": 1 },
+  { unique: true, partialFilterExpression: { "linkedAccounts.key": { $exists: true } } },
+);
+
+export const linkedAccountKey = (provider: AvatarProvider, providerAccountId: string) =>
+  `${provider}:${providerAccountId}`;
 
 const emailTokenSchema = new Schema<EmailTokenDoc>(
   {

@@ -17,6 +17,8 @@ export type ProviderState = {
   name: string;
   /** "linked": signs in now; "unlinked": switched off; "unused": never signed in with it. */
   status: "linked" | "unlinked" | "unused";
+  /** The linked account's email, when it differs from this account's. */
+  linkedEmail?: string | null;
 };
 
 const NOTES: Record<ProviderState["status"], string> = {
@@ -76,6 +78,7 @@ export function SignInMethods({
           <Typography sx={{ minWidth: 72, fontWeight: 600 }}>{p.name}</Typography>
           <Typography variant="body2" color="text.secondary" sx={{ flexGrow: 1 }}>
             {NOTES[p.status]}
+            {p.status === "linked" && p.linkedEmail ? ` · ${p.linkedEmail}` : ""}
           </Typography>
           {p.status === "linked" ? (
             <Button

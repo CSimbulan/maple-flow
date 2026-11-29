@@ -6,6 +6,7 @@ import {
   EmailTokenModel,
   UserModel,
   isEmailVerified,
+  linkedAccountKey,
   type AvatarProvider,
   type EmailTokenDoc,
   type EmailTokenKind,
@@ -301,12 +302,28 @@ export async function recordSignIn(
   email: string,
   method: SignInMethod,
   profile: { name?: string | null; image?: string | null } = {},
+  /** The provider's own id for the Google or GitHub account signing in. */
+  providerAccountId?: string,
 ): Promise<SessionState> {
   await connectDb();
   const address = email.toLowerCase();
   const provider = (AVATAR_PROVIDERS as readonly string[]).includes(method)
     ? (method as AvatarProvider)
     : null;
+  const photo: Record<string, string> =
+    provider && profile.image ? { [`providerImages.${provider}`]: profile.image } : {};
+
+  // A Google or GitHub account already linked to someone signs in to that account, whatever
+  // its email (it may have been linked from the Account page).
+  if (provider && providerAccountId) {
+    const linked = await UserModel.findOneAndUpdate(
+      { "linkedAccounts.key": linkedAccountKey(provider, providerAccountId) },
+      { $set: photo, $addToSet: { signInMethods: method } },
+      { returnDocument: "after" },
+    ).lean<UserDoc>();
+    if (linked) return stateOf(linked);
+  }
+
   if (method !== "password") {
     const taken = await UserModel.findOneAndUpdate(
       // Explicit null only: a missing field is a user from before confirmation, already verified.
@@ -331,9 +348,7 @@ export async function recordSignIn(
   const user = await UserModel.findOneAndUpdate(
     { email: address },
     {
-      ...(provider && profile.image
-        ? { $set: { [`providerImages.${provider}`]: profile.image } }
-        : {}),
+      $set: photo,
       $setOnInsert: {
         email: address,
         name: profile.name ?? null,
@@ -348,7 +363,33 @@ export async function recordSignIn(
   if (!user!.name && profile.name) {
     await UserModel.updateOne({ _id: user!._id }, { $set: { name: profile.name } });
   }
+  // Remember which Google or GitHub account matched by email, so it keeps signing in here. Not
+  // over one linked from the Account page: that would cut off the account they chose.
+  const hasLinked = (user!.linkedAccounts ?? []).some((a) => a.provider === provider);
+  if (provider && providerAccountId && !hasLinked) {
+    await attachAccount(user!._id, provider, providerAccountId, address).catch(() => {
+      // Linked to someone else a moment ago (unique index); this sign-in still goes ahead.
+    });
+  }
   return stateOf(user!);
+}
+
+/** Make this the user's linked `provider` account (replacing any other for that provider). */
+async function attachAccount(
+  userId: Types.ObjectId,
+  provider: AvatarProvider,
+  providerAccountId: string,
+  email: string,
+) {
+  const key = linkedAccountKey(provider, providerAccountId);
+  await UserModel.updateOne({ _id: userId }, { $pull: { linkedAccounts: { provider } } });
+  await UserModel.updateOne(
+    { _id: userId },
+    {
+      $push: { linkedAccounts: { provider, providerAccountId, key, email: email.toLowerCase() } },
+      $pull: { unlinkedProviders: provider },
+    },
+  );
 }
 
 /** An avatar someone can pick: a provider's photo, or their initials (no image). */
@@ -426,7 +467,10 @@ export async function unlinkProvider(userId: string, provider: unknown) {
       `${PROVIDER_NAMES[which]} is your only way to sign in. Set a password first.`,
     );
   }
-  await UserModel.updateOne({ _id: user._id }, { $addToSet: { unlinkedProviders: which } });
+  await UserModel.updateOne(
+    { _id: user._id },
+    { $addToSet: { unlinkedProviders: which }, $pull: { linkedAccounts: { provider: which } } },
+  );
 }
 
 /**
@@ -453,27 +497,30 @@ export async function startLink(userId: string, provider: unknown): Promise<stri
 }
 
 /** Why a Google or GitHub sign-in was refused, for the error message. */
-export type OAuthRefusal = "unlinked" | "link-mismatch";
+export type OAuthRefusal = "unlinked" | "already-linked";
 
 /**
- * Whether a verified Google or GitHub sign-in for `email` may go ahead. Refused if the account
- * unlinked that provider, unless this is the Link it started (`linkCookie`, from `startLink`),
- * which relinks it. A Link that came back with another account's email is refused too, rather
- * than signing them in to that account.
+ * Whether a verified Google or GitHub sign-in may go ahead, and the linking it implies.
+ *
+ * - A Link started on the Account page (`linkCookie`, from `startLink`) attaches this provider
+ *   account to that user, whatever its email, unless it already signs in to another user.
+ * - Otherwise a linked provider account signs in to its user, and an unlinked provider matching
+ *   by email is refused until it's linked again.
  */
 export async function allowOAuthSignIn(
   provider: AvatarProvider,
+  providerAccountId: string,
   email: string,
   linkCookie: string | undefined,
 ): Promise<true | OAuthRefusal> {
   await connectDb();
-  const user = await UserModel.findOne({ email: email.toLowerCase() }).lean<UserDoc>();
+  const key = linkedAccountKey(provider, providerAccountId);
+  const owner = await UserModel.findOne({ "linkedAccounts.key": key }).lean<UserDoc>();
+  const emailUser = await UserModel.findOne({ email: email.toLowerCase() }).lean<UserDoc>();
+
   const [cookieProvider, cookieUserId, token] = (linkCookie ?? "").split(".");
-  const linking = cookieProvider === provider && !!cookieUserId && !!token;
-  if (linking) {
-    const requester = Types.ObjectId.isValid(cookieUserId)
-      ? await UserModel.findById(cookieUserId).lean<UserDoc>()
-      : null;
+  if (cookieProvider === provider && token && Types.ObjectId.isValid(cookieUserId ?? "")) {
+    const requester = await UserModel.findById(cookieUserId).lean<UserDoc>();
     const request = requester?.linkRequest;
     const valid =
       !!request &&
@@ -482,10 +529,24 @@ export async function allowOAuthSignIn(
       request.expiresAt.getTime() > Date.now();
     if (valid) {
       await UserModel.updateOne({ _id: requester!._id }, { $set: { linkRequest: null } });
-      if (!user || !user._id.equals(requester!._id)) return "link-mismatch";
-      await UserModel.updateOne({ _id: user._id }, { $pull: { unlinkedProviders: provider } });
+      const isRequester = (u: UserDoc | null) => !!u && u._id.equals(requester!._id);
+      if (owner && !isRequester(owner)) return "already-linked";
+      // Another user with this email already signs in with it (linked by email).
+      const signsInElsewhere =
+        !!emailUser &&
+        !isRequester(emailUser) &&
+        (emailUser.signInMethods ?? []).includes(provider) &&
+        !(emailUser.unlinkedProviders ?? []).includes(provider) &&
+        !(emailUser.linkedAccounts ?? []).some((a) => a.provider === provider && a.key !== key);
+      if (signsInElsewhere) return "already-linked";
+      try {
+        await attachAccount(requester!._id, provider, providerAccountId, email);
+      } catch {
+        return "already-linked"; // linked to someone else a moment ago
+      }
       return true;
     }
   }
-  return user?.unlinkedProviders?.includes(provider) ? "unlinked" : true;
+  if (owner) return true;
+  return emailUser?.unlinkedProviders?.includes(provider) ? "unlinked" : true;
 }

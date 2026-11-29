@@ -90,19 +90,29 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
       const jar = await cookies();
       const linkCookie = jar.get(LINK_COOKIE)?.value;
       if (linkCookie) jar.delete(LINK_COOKIE);
-      const allowed = await allowOAuthSignIn(account.provider, user.email, linkCookie);
+      const allowed = await allowOAuthSignIn(
+        account.provider,
+        account.providerAccountId,
+        user.email,
+        linkCookie,
+      );
       if (allowed === "unlinked") return `/signin?error=Unlinked&provider=${account.provider}`;
-      if (allowed === "link-mismatch")
-        return `/account?error=LinkMismatch&provider=${account.provider}`;
+      if (allowed === "already-linked") {
+        return `/account?error=AlreadyLinked&provider=${account.provider}`;
+      }
       return true;
     },
     async jwt({ token, user, account }) {
       // `user` is only present on sign-in: create or update our own user record then.
       if (user?.email && account) {
-        const state = await recordSignIn(user.email, account.provider as SignInMethod, {
-          name: user.name,
-          image: user.image,
-        });
+        const state = await recordSignIn(
+          user.email,
+          account.provider as SignInMethod,
+          { name: user.name, image: user.image },
+          account.type === "oauth" || account.type === "oidc"
+            ? account.providerAccountId
+            : undefined,
+        );
         return { ...token, ...state, checkedAt: Date.now() };
       }
       // Later requests: notice a password change or takeover elsewhere (ends this session),
