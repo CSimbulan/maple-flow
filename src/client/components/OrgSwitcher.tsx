@@ -1,6 +1,6 @@
 "use client";
 
-import { useMutation, useQuery } from "@apollo/client/react";
+import { useQuery } from "@apollo/client/react";
 import AddIcon from "@mui/icons-material/Add";
 import CheckIcon from "@mui/icons-material/Check";
 import ExpandMoreIcon from "@mui/icons-material/ExpandMore";
@@ -16,24 +16,19 @@ import { usePathname, useRouter } from "next/navigation";
 import { HOME_PATH } from "@/lib/start-page";
 import { useState } from "react";
 import { useCurrentOrg } from "../current-org";
-import { errorMessage, useNotify } from "../notify";
-import { CreateWorkspaceMutation, WorkspacesQuery } from "../operations";
-import { NameDialog } from "./NameDialog";
+import { WorkspacesQuery } from "../operations";
+import { CreateWorkspaceDialog } from "./CreateWorkspaceDialog";
 import { STARRED_SX } from "./FavoriteButton";
 
 /** Top-bar button showing the current organization, with a menu to switch or create one. */
 export function OrgSwitcher() {
   const router = useRouter();
-  const notify = useNotify();
   const { orgId } = useCurrentOrg();
   // The home page spans every workspace: the button reads "Workspaces" and looks unselected.
   const onHome = usePathname() === HOME_PATH;
   const { data } = useQuery(WorkspacesQuery);
   const [anchor, setAnchor] = useState<HTMLElement | null>(null);
   const [creating, setCreating] = useState(false);
-  const [createOrg] = useMutation(CreateWorkspaceMutation, {
-    refetchQueries: [WorkspacesQuery],
-  });
 
   // Starred workspaces first; otherwise the API's order (oldest first).
   const orgs = [...(data?.workspaces ?? [])].sort(
@@ -102,24 +97,7 @@ export function OrgSwitcher() {
           Create Workspace
         </MenuItem>
       </Menu>
-      {creating && (
-        <NameDialog
-          title="Create Workspace"
-          label="Workspace Name"
-          help="You'll be its owner. It starts with one project, “General”."
-          onClose={() => setCreating(false)}
-          onSubmit={async (name) => {
-            try {
-              const { data } = await createOrg({ variables: { name } });
-              if (data) router.push(`/w/${data.createWorkspace.id}`);
-              return true;
-            } catch (err) {
-              notify(errorMessage(err));
-              return false;
-            }
-          }}
-        />
-      )}
+      {creating && <CreateWorkspaceDialog onClose={() => setCreating(false)} />}
     </>
   );
 }
