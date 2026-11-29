@@ -12,10 +12,13 @@ import {
   pointerWithin,
   useSensor,
   useSensors,
+  type ClientRect,
+  type Collision,
   type CollisionDetection,
   type DragEndEvent,
   type DragOverEvent,
   type DragStartEvent,
+  type UniqueIdentifier,
 } from "@dnd-kit/core";
 import {
   arrayMove,
@@ -29,7 +32,7 @@ import Button from "@mui/material/Button";
 import Stack from "@mui/material/Stack";
 import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
-import { useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   columnsOf,
   listOfCard,
@@ -68,19 +71,54 @@ function parseId(id: string | number): { kind: DndKind; id: string } {
   return { kind, id: rest };
 }
 
-/** Lists only collide with lists; cards collide with cards and list drop zones (for empty lists). */
-const collisionDetection: CollisionDetection = (args) => {
-  const kind = parseId(args.active.id).kind;
-  if (kind === "list") {
-    return closestCenter({
-      ...args,
-      droppableContainers: args.droppableContainers.filter((c) => parseId(c.id).kind === "list"),
-    });
+// Sensor options live outside the component: new option objects on each render would give every
+// card new drag listeners, defeating CardFace's memo, so the whole board re-rendered on each move.
+const MOUSE_SENSOR = { activationConstraint: { distance: 5 } };
+// On touch screens a drag starts with a short long-press, so a quick swipe still scrolls.
+const TOUCH_SENSOR = { activationConstraint: { delay: 200, tolerance: 8 } };
+const KEYBOARD_SENSOR = { coordinateGetter: sortableKeyboardCoordinates };
+
+/**
+ * Where a card goes when the pointer is outside every list: the list nearest the pointer
+ * horizontally, at the card nearest it vertically (or the list's drop zone when it's empty).
+ * The list is chosen by the lists' columns, which don't move when a card changes lists, so the
+ * card can't bounce between two lists the way picking the nearest card anywhere could (that
+ * looped until React gave up with "Maximum update depth exceeded").
+ */
+function nearestInClosestList({
+  droppableContainers,
+  droppableRects,
+  pointerCoordinates,
+}: Parameters<CollisionDetection>[0]): Collision[] {
+  if (!pointerCoordinates) return [];
+  const { x, y } = pointerCoordinates;
+  let column: ClientRect | null = null;
+  let columnDistance = Infinity;
+  for (const c of droppableContainers) {
+    const rect = droppableRects.get(c.id);
+    if (!rect || parseId(c.id).kind !== "list") continue;
+    const distance = x < rect.left ? rect.left - x : x > rect.right ? x - rect.right : 0;
+    if (distance < columnDistance) [column, columnDistance] = [rect, distance];
   }
-  const targets = args.droppableContainers.filter((c) => parseId(c.id).kind !== "list");
-  const hits = pointerWithin({ ...args, droppableContainers: targets });
-  return hits.length > 0 ? hits : closestCorners({ ...args, droppableContainers: targets });
-};
+  if (!column) return [];
+  let target: UniqueIdentifier | null = null;
+  let targetDistance = Infinity;
+  let dropZone: UniqueIdentifier | null = null;
+  for (const c of droppableContainers) {
+    const rect = droppableRects.get(c.id);
+    const kind = parseId(c.id).kind;
+    if (!rect || kind === "list") continue;
+    const centerX = rect.left + rect.width / 2;
+    if (centerX < column.left || centerX > column.right) continue;
+    if (kind === "drop") dropZone = c.id;
+    else {
+      const distance = Math.abs(rect.top + rect.height / 2 - y);
+      if (distance < targetDistance) [target, targetDistance] = [c.id, distance];
+    }
+  }
+  const id = target ?? dropZone;
+  return id === null ? [] : [{ id }];
+}
 
 export function BoardView({ boardId }: { boardId: string }) {
   const { data, loading, error } = useQuery(BoardDetailQuery, { variables: { id: boardId } });
@@ -137,6 +175,10 @@ function BoardCanvas({ board }: { board: Board }) {
   };
   // The list "Add Card" was clicked in, while its new-card dialog is open.
   const [newCardList, setNewCardList] = useState<{ id: string; title: string } | null>(null);
+  const openNewCard = useCallback(
+    (list: { id: string; title: string }) => setNewCardList({ id: list.id, title: list.title }),
+    [],
+  );
   // Color for the next new list: the default for its place unless one was picked.
   const [pickedListColor, setPickedListColor] = useState<string | null>(null);
   const newListColor = pickedListColor ?? defaultListColor(board.lists.length);
@@ -149,7 +191,10 @@ function BoardCanvas({ board }: { board: Board }) {
   // update hasn't landed yet), and dnd-kit's drop animation then flies the card back there.
   const [pending, setPending] = useState<Columns | null>(null);
   const pendingMove = useRef(0);
-  const columns = drag?.columns ?? pending ?? columnsOf(board);
+  // The cache's order, rebuilt only when the board changes, so the lists' card arrays keep
+  // their identity between renders (ListColumn is memoized on them).
+  const boardColumns = useMemo(() => columnsOf(board), [board]);
+  const columns = drag?.columns ?? pending ?? boardColumns;
 
   /** Show `dropped` until `move` settles; a newer drop takes over from an older one. */
   function holdUntilSettled(dropped: Columns, move: Promise<unknown>) {
@@ -169,13 +214,49 @@ function BoardCanvas({ board }: { board: Board }) {
   );
 
   const sensors = useSensors(
-    useSensor(MouseSensor, { activationConstraint: { distance: 5 } }),
-    // On touch screens a drag starts with a short long-press, so a quick swipe still scrolls.
-    useSensor(TouchSensor, { activationConstraint: { delay: 200, tolerance: 8 } }),
-    useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates }),
+    useSensor(MouseSensor, MOUSE_SENSOR),
+    useSensor(TouchSensor, TOUCH_SENSOR),
+    useSensor(KeyboardSensor, KEYBOARD_SENSOR),
   );
 
+  // What a dragged card was last over, and whether it just moved into another list. Moving it
+  // reshapes both lists, and until the browser lays them out again the card can seem to be over
+  // a card in the list it just left; moving it back would loop until React gives up ("Maximum
+  // update depth exceeded"). So right after a move the card stays where it is for a frame.
+  const lastOverId = useRef<UniqueIdentifier | null>(null);
+  const movedToNewList = useRef(false);
+  useEffect(() => {
+    const frame = requestAnimationFrame(() => {
+      movedToNewList.current = false;
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [drag?.columns]);
+
+  /** Lists only collide with lists; cards collide with cards and list drop zones (for empty lists). */
+  const collisionDetection: CollisionDetection = useCallback((args) => {
+    if (parseId(args.active.id).kind === "list") {
+      return closestCenter({
+        ...args,
+        droppableContainers: args.droppableContainers.filter((c) => parseId(c.id).kind === "list"),
+      });
+    }
+    const stay = () => (lastOverId.current === null ? [] : [{ id: lastOverId.current }]);
+    if (movedToNewList.current) return stay();
+    const targets = args.droppableContainers.filter((c) => parseId(c.id).kind !== "list");
+    // The keyboard has no pointer: it moves to the nearest card.
+    const hits = args.pointerCoordinates
+      ? pointerWithin({ ...args, droppableContainers: targets })
+      : closestCorners({ ...args, droppableContainers: targets });
+    // Outside every list (above or below them, in a gap, off the board): the nearest list.
+    const result = hits.length > 0 ? hits : nearestInClosestList(args);
+    if (result.length === 0) return stay();
+    lastOverId.current = result[0].id;
+    return result;
+  }, []);
+
   function onDragStart({ active }: DragStartEvent) {
+    lastOverId.current = active.id;
+    movedToNewList.current = false;
     const { kind, id } = parseId(active.id);
     // Start from what's on screen, which may still be a previous drop that hasn't settled.
     if (kind === "card" || kind === "list") setDrag({ kind, id, columns });
@@ -195,6 +276,7 @@ function BoardCanvas({ board }: { board: Board }) {
       const toCards = [...d.columns.cards[to]];
       const index = target.kind === "card" ? toCards.indexOf(target.id) : toCards.length;
       toCards.splice(index, 0, activeId.id);
+      movedToNewList.current = true;
       return {
         ...d,
         columns: {
@@ -309,9 +391,9 @@ function BoardCanvas({ board }: { board: Board }) {
                   cardIds={columns.cards[id] ?? []}
                   cardsById={cardsById}
                   accent={accent}
-                  otherLists={board.lists.filter((l) => l.id !== list.id)}
+                  lists={board.lists}
                   onOpenCard={setOpenCardId}
-                  onAddCard={() => setNewCardList({ id: list.id, title: list.title })}
+                  onAddCard={openNewCard}
                   showCount={showCardCounts}
                 />
               ) : null;

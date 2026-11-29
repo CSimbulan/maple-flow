@@ -23,7 +23,7 @@ import Tooltip from "@mui/material/Tooltip";
 import Typography from "@mui/material/Typography";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useState } from "react";
+import { memo, useState } from "react";
 import type { Board } from "../board-moves";
 import { useShowCardCounts } from "../card-counts";
 import { formatDate } from "@/lib/format-date";
@@ -47,7 +47,8 @@ const breadcrumbLinkSx = {
   "&:hover": { textDecoration: "underline" },
 } as const;
 
-export function BoardHeader({ board }: { board: Board }) {
+/** Memoized: dragging re-renders the board many times, and this only changes with `board`. */
+export const BoardHeader = memo(function BoardHeader({ board }: { board: Board }) {
   const notify = useNotify();
   const router = useRouter();
   const [menuAnchor, setMenuAnchor] = useState<HTMLElement | null>(null);
@@ -326,4 +327,4 @@ export function BoardHeader({ board }: { board: Board }) {
       </ConfirmDelete>
     </Stack>
   );
-}
+});

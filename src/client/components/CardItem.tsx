@@ -12,7 +12,7 @@ import IconButton from "@mui/material/IconButton";
 import Paper from "@mui/material/Paper";
 import Stack from "@mui/material/Stack";
 import Typography from "@mui/material/Typography";
-import { useEffect, useRef, useState, type SyntheticEvent } from "react";
+import { memo, useEffect, useRef, useState, type SyntheticEvent } from "react";
 import type { BoardCard } from "../board-moves";
 import { useCardCollapsed } from "../collapsed-cards";
 import { DragHandle } from "./DragHandle";
@@ -106,23 +106,25 @@ function CardDescription({ text }: { text: string }) {
   );
 }
 
-/**
- * Visual card, shared by the sortable item and the drag overlay: title, a line in the board's
- * color, then description, tags, due date and assignees, each only when there is one.
- */
-export function CardFace({
-  card,
-  accent,
-  dragging,
-  handle,
-}: {
+type CardFaceProps = {
   card: BoardCard;
   /** The board's color, used for the line under the title. */
   accent: string;
   dragging?: boolean;
   /** dnd-kit's handle props from useSortable; the drag overlay shows the icon without them. */
   handle?: Omit<Parameters<typeof DragHandle>[0], "label" | "dragging">;
-}) {
+};
+
+/**
+ * Visual card, shared by the sortable item and the drag overlay: title, a line in the board's
+ * color, then description, tags, due date and assignees, each only when there is one.
+ *
+ * Memoized: during a drag dnd-kit re-renders every sortable card on each pointer move, and this
+ * is the heavy part. It re-renders only when its card, color or handle actually change. The
+ * handle arrives as a new object each time, so its parts are compared (dnd-kit keeps them
+ * stable).
+ */
+export const CardFace = memo(function CardFace({ card, accent, dragging, handle }: CardFaceProps) {
   const hasDetails = cardHasDetails(card);
   const [collapsed, toggleCollapsed] = useCardCollapsed(card.id);
   const showDetails = hasDetails && !collapsed;
@@ -231,7 +233,21 @@ export function CardFace({
       )}
     </Paper>
   );
+}, sameCardFace);
+
+function sameCardFace(a: CardFaceProps, b: CardFaceProps) {
+  return (
+    a.card === b.card &&
+    a.accent === b.accent &&
+    a.dragging === b.dragging &&
+    a.handle?.attributes === b.handle?.attributes &&
+    a.handle?.listeners === b.handle?.listeners &&
+    a.handle?.activatorRef === b.handle?.activatorRef
+  );
 }
+
+/** Class on each sortable card, for styles set once by its list (e.g. the focus ring). */
+export const CARD_CLASS = "mf-card";
 
 export function SortableCard({
   card,
@@ -255,9 +271,12 @@ export function SortableCard({
     data: { type: "card" },
   });
   return (
-    // Clicking the card (or Enter/Space on it) opens it; only the grip drags it.
-    <Box
+    // Clicking the card (or Enter/Space on it) opens it; only the grip drags it. A plain div, not
+    // a Box: dnd-kit re-renders every card on each pointer move during a drag, and MUI would
+    // rebuild each one's styles. Its focus ring is styled once by the list (CARD_CLASS).
+    <div
       ref={setNodeRef}
+      className={CARD_CLASS}
       role="button"
       tabIndex={0}
       data-testid="card"
@@ -271,12 +290,11 @@ export function SortableCard({
           onOpen(card.id);
         }
       }}
-      sx={{
+      style={{
         transform: CSS.Translate.toString(transform),
         transition,
         opacity: isDragging ? 0.35 : 1,
-        borderRadius: 1,
-        "&:focus-visible": { outline: 2, outlineColor: accent, outlineOffset: 2 },
+        borderRadius: 4,
       }}
     >
       <CardFace
@@ -284,6 +302,6 @@ export function SortableCard({
         accent={accent}
         handle={{ attributes, listeners, activatorRef: setActivatorNodeRef }}
       />
-    </Box>
+    </div>
   );
 }

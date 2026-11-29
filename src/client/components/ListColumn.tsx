@@ -16,7 +16,7 @@ import ListItemText from "@mui/material/ListItemText";
 import MenuItem from "@mui/material/MenuItem";
 import Stack from "@mui/material/Stack";
 import Typography from "@mui/material/Typography";
-import { useState } from "react";
+import { memo, useMemo, useState } from "react";
 import type { BoardCard, BoardList } from "../board-moves";
 import { useDeleteList } from "../deletes";
 import { errorMessage, useNotify } from "../notify";
@@ -31,7 +31,7 @@ import { CARD_SORTS, CARD_SORT_LABELS, type CardSort } from "@/lib/card-sort";
 import { BRAND } from "@/brand";
 import { LIST_COLORS } from "@/lib/list-colors";
 import { CardCount } from "./CardCount";
-import { cardHasDetails, SortableCard } from "./CardItem";
+import { CARD_CLASS, cardHasDetails, SortableCard } from "./CardItem";
 import { useCollapsedCards } from "../collapsed-cards";
 import { DragHandle } from "./DragHandle";
 import { ColorSwatches } from "./ColorSwatches";
@@ -61,12 +61,16 @@ const columnSx = {
   overflow: "hidden",
 } as const;
 
-export function ListColumn({
+/**
+ * One list on the board. Memoized, with stable props from BoardView, so a drag or another
+ * list's change doesn't redo its header and menus (dnd-kit still re-renders it while dragging).
+ */
+export const ListColumn = memo(function ListColumn({
   list,
   cardIds,
   cardsById,
   accent,
-  otherLists,
+  lists,
   onOpenCard,
   onAddCard,
   showCount = true,
@@ -74,17 +78,19 @@ export function ListColumn({
   list: BoardList;
   /** Show the card count (with its breakdown by priority) in the header. */
   showCount?: boolean;
-  /** The board's other lists, in board order, for Move All Cards. */
-  otherLists: { id: string; title: string; color: string }[];
+  /** All of the board's lists, in board order (this one is left out for Move All Cards). */
+  lists: { id: string; title: string; color: string }[];
   cardIds: string[];
   cardsById: Map<string, BoardCard>;
   /** The board's color, for the line under each card's title. */
   accent: string;
   onOpenCard: (id: string) => void;
-  /** Opens the card dialog to write a new card for this list. */
-  onAddCard: () => void;
+  /** Opens the card dialog to write a new card in the given list. */
+  onAddCard: (list: { id: string; title: string }) => void;
 }) {
   const notify = useNotify();
+  const otherLists = useMemo(() => lists.filter((l) => l.id !== list.id), [lists, list.id]);
+  const sortableIds = useMemo(() => cardIds.map((id) => `card:${id}`), [cardIds]);
   const {
     setNodeRef,
     setActivatorNodeRef,
@@ -336,14 +342,24 @@ export function ListColumn({
         instead.
       </ConfirmDelete>
 
-      <SortableContext
-        items={cardIds.map((id) => `card:${id}`)}
-        strategy={verticalListSortingStrategy}
-      >
+      <SortableContext items={sortableIds} strategy={verticalListSortingStrategy}>
         <Stack
           ref={setDropRef}
           spacing={1}
-          sx={{ px: 1, pt: 1, pb: 0.5, overflowY: "auto", minHeight: 8, flexGrow: 1 }}
+          sx={{
+            px: 1,
+            pt: 1,
+            pb: 0.5,
+            overflowY: "auto",
+            minHeight: 8,
+            flexGrow: 1,
+            // The cards' focus ring, in the board's color (set here once, not on each card).
+            [`& .${CARD_CLASS}:focus-visible`]: {
+              outline: "2px solid",
+              outlineColor: accent,
+              outlineOffset: 2,
+            },
+          }}
         >
           {cardIds.map((id) => {
             const card = cardsById.get(id);
@@ -358,7 +374,7 @@ export function ListColumn({
         <Button
           startIcon={<AddIcon />}
           fullWidth
-          onClick={onAddCard}
+          onClick={() => onAddCard(list)}
           sx={{ justifyContent: "flex-start", color: "text.secondary" }}
         >
           Add Card
@@ -366,7 +382,7 @@ export function ListColumn({
       </Box>
     </Box>
   );
-}
+});
 
 /** Lightweight copy of a list shown under the pointer while it is dragged. */
 export function ListOverlay({ list }: { list: BoardList }) {
