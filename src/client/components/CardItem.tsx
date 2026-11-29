@@ -142,7 +142,8 @@ export function CardFace({
           inset: 0,
           borderRadius: "inherit",
           border: 2,
-          borderColor: "primary.main",
+          // The board's color (darkened on light boards so it shows on the white card).
+          borderColor: accent,
           opacity: 0,
           pointerEvents: "none",
         },
@@ -275,7 +276,7 @@ export function SortableCard({
         transition,
         opacity: isDragging ? 0.35 : 1,
         borderRadius: 1,
-        "&:focus-visible": { outline: 2, outlineColor: "primary.main", outlineOffset: 2 },
+        "&:focus-visible": { outline: 2, outlineColor: accent, outlineOffset: 2 },
       }}
     >
       <CardFace

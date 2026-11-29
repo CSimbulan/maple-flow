@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   DARK_BOARD_COLORS,
   LIGHT_BOARD_COLORS,
+  boardAccent,
   boardColorGroup,
   boardTextColor,
   contrast,
@@ -43,5 +44,13 @@ describe("board colors", () => {
   it("darkens a color", () => {
     expect(darken("#ffffff", 0.5)).toBe("#808080");
     expect(darken("#b3e5fc", 0)).toBe("#b3e5fc");
+  });
+
+  it("gives every board color an accent that shows on white cards", () => {
+    for (const c of [...LIGHT_BOARD_COLORS, ...DARK_BOARD_COLORS]) {
+      expect(contrast(boardAccent(c), "#ffffff")).toBeGreaterThanOrEqual(3);
+    }
+    // Dark colors are used as they are.
+    expect(boardAccent("#1565c0")).toBe("#1565c0");
   });
 });

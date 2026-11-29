@@ -41,7 +41,7 @@ import {
   type Columns,
 } from "../board-moves";
 import { useShowCardCounts } from "../card-counts";
-import { darken, isLightColor } from "@/lib/board-colors";
+import { boardAccent, isLightColor } from "@/lib/board-colors";
 import { CollapsedCardsProvider } from "../collapsed-cards";
 import { useShowOrg } from "../current-org";
 import { errorMessage, useNotify } from "../notify";
@@ -122,8 +122,9 @@ function BoardCanvas({ board }: { board: Board }) {
   const [moveList] = useMutation(MoveListMutation);
   const [createList] = useMutation(CreateListMutation);
   const [showCardCounts] = useShowCardCounts(board.id);
-  // The line under card titles is the board's color; a pastel one is darkened to show on white.
-  const accent = isLightColor(board.background) ? darken(board.background, 0.3) : board.background;
+  // The board's color on white cards (the hover outline, the line under titles); darkened on light
+  // boards so it shows.
+  const accent = boardAccent(board.background);
   // A ?card=<id> link (from the home page's Assigned to Me) opens that card when the board loads.
   const searchParams = useSearchParams();
   const pathname = usePathname();

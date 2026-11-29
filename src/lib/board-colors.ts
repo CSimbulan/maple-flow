@@ -78,3 +78,50 @@ export function darken(hex: string, amount: number): string {
     )
     .join("")}`;
 }
+
+/** A #rrggbb color as hue (0-360), saturation and lightness (0-1). */
+function toHsl(hex: string): [number, number, number] {
+  const [r, g, b] = channels(hex).map((c) => c / 255);
+  const max = Math.max(r, g, b);
+  const min = Math.min(r, g, b);
+  const l = (max + min) / 2;
+  if (max === min) return [0, 0, l];
+  const d = max - min;
+  const s = l > 0.5 ? d / (2 - max - min) : d / (max + min);
+  const h =
+    max === r
+      ? ((g - b) / d + (g < b ? 6 : 0)) * 60
+      : max === g
+        ? ((b - r) / d + 2) * 60
+        : ((r - g) / d + 4) * 60;
+  return [h, s, l];
+}
+
+function fromHsl(h: number, s: number, l: number): string {
+  const k = (n: number) => (n + h / 30) % 12;
+  const a = s * Math.min(l, 1 - l);
+  const f = (n: number) => l - a * Math.max(-1, Math.min(k(n) - 3, Math.min(9 - k(n), 1)));
+  return `#${[f(0), f(8), f(4)]
+    .map((x) =>
+      Math.round(x * 255)
+        .toString(16)
+        .padStart(2, "0"),
+    )
+    .join("")}`;
+}
+
+/**
+ * The board's color as an accent on white cards (the hover outline, the line under titles):
+ * the color itself on dark boards. On light ones it's made darker, keeping its hue and
+ * saturation (mixing with black would dull it), just until it reaches 3:1 against white, the
+ * minimum for borders and other non-text marks.
+ */
+export function boardAccent(hex: string): string {
+  if (!isLightColor(hex)) return hex;
+  const [h, s, l] = toHsl(hex);
+  for (let lightness = l; lightness > 0; lightness -= 0.01) {
+    const accent = fromHsl(h, s, lightness);
+    if (contrast(accent, "#ffffff") >= 3) return accent;
+  }
+  return darken(hex, 0.6);
+}
