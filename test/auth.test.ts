@@ -5,6 +5,8 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from
 import {
   AccountError,
   changePassword,
+  activeSignInMethods,
+  allowOAuthSignIn,
   avatarOptions,
   checkPassword,
   chooseAvatar,
@@ -16,6 +18,8 @@ import {
   setPassword,
   shouldAskForAvatar,
   signUp,
+  startLink,
+  unlinkProvider,
   verifyEmail,
 } from "../src/server/auth/accounts";
 import { connectDb } from "../src/server/db/connect";
@@ -350,5 +354,70 @@ describe("names and avatars", () => {
     const user = await userByEmail("ann@example.com");
     expect(user).toMatchObject({ name: "Ann", image: G });
     expect(shouldAskForAvatar(user)).toBe(true);
+  });
+});
+
+describe("unlinking Google or GitHub", () => {
+  /** Ann with Google and GitHub, and optionally a password. */
+  async function ann(password = false) {
+    await recordSignIn("ann@example.com", "google", { name: "Ann", image: "g.png" });
+    await recordSignIn("ann@example.com", "github", { name: "Ann", image: "h.png" });
+    const user = await userByEmail("ann@example.com");
+    if (password) await setPassword(user._id.toString(), "ann password 1");
+    return user._id.toString();
+  }
+
+  it("refuses that provider's sign-ins until it's linked again, keeping the avatar", async () => {
+    const id = await ann();
+    await unlinkProvider(id, "google");
+    expect(await allowOAuthSignIn("google", "ann@example.com", undefined)).toBe("unlinked");
+    expect(await allowOAuthSignIn("github", "Ann@Example.com", undefined)).toBe(true);
+    const user = await userByEmail("ann@example.com");
+    expect(user.image).toBe("g.png");
+    expect(activeSignInMethods(user)).toEqual(["github"]);
+  });
+
+  it("won't unlink the last way to sign in", async () => {
+    const id = await ann();
+    await unlinkProvider(id, "google");
+    await expect(unlinkProvider(id, "github")).rejects.toThrow("only way to sign in");
+    await setPassword(id, "now a password");
+    await unlinkProvider(id, "github");
+    expect(activeSignInMethods(await userByEmail("ann@example.com"))).toEqual(["password"]);
+    await expect(unlinkProvider(id, "twitter")).rejects.toThrow(AccountError);
+  });
+
+  it("links again through a Link started on the Account page", async () => {
+    const id = await ann(true);
+    await unlinkProvider(id, "google");
+    const cookie = await startLink(id, "google");
+    expect(await allowOAuthSignIn("google", "ann@example.com", cookie)).toBe(true);
+    expect(activeSignInMethods(await userByEmail("ann@example.com"))).toContain("google");
+    // The link request is used up.
+    await unlinkProvider(id, "google");
+    expect(await allowOAuthSignIn("google", "ann@example.com", cookie)).toBe("unlinked");
+  });
+
+  it("ignores forged, expired or other-provider link cookies", async () => {
+    const id = await ann(true);
+    await unlinkProvider(id, "google");
+    const real = await startLink(id, "google");
+    const forged = `google.${id}.not-the-token`;
+    expect(await allowOAuthSignIn("google", "ann@example.com", forged)).toBe("unlinked");
+    expect(
+      await allowOAuthSignIn("google", "ann@example.com", real.replace("google", "github")),
+    ).toBe("unlinked");
+    await UserModel.updateOne(
+      { _id: id },
+      { $set: { "linkRequest.expiresAt": new Date(Date.now() - 1000) } },
+    );
+    expect(await allowOAuthSignIn("google", "ann@example.com", real)).toBe("unlinked");
+  });
+
+  it("won't switch accounts when the Link comes back with someone else's email", async () => {
+    const id = await ann(true);
+    await recordSignIn("bob@example.com", "google", { name: "Bob" });
+    const cookie = await startLink(id, "google");
+    expect(await allowOAuthSignIn("google", "bob@example.com", cookie)).toBe("link-mismatch");
   });
 });

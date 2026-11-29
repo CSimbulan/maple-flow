@@ -389,3 +389,103 @@ export async function currentSessionState(userId: string): Promise<SessionState 
     .lean<UserDoc>();
   return user ? stateOf(user) : null;
 }
+
+// ---- Unlinking and relinking Google or GitHub ----
+
+/** The ways this account can sign in now (providers it has used and not unlinked, password). */
+export function activeSignInMethods(user: UserDoc): string[] {
+  const unlinked = new Set<string>(user.unlinkedProviders ?? []);
+  const methods = (user.signInMethods ?? []).filter(
+    (m) => m !== "password" && m !== "dev" && !unlinked.has(m),
+  );
+  return user.passwordHash ? [...methods, "password"] : methods;
+}
+
+const LINK_LIFETIME_MS = 10 * 60 * 1000;
+const PROVIDER_NAMES: Record<AvatarProvider, string> = { google: "Google", github: "GitHub" };
+
+function parseProvider(value: unknown): AvatarProvider {
+  if (!(AVATAR_PROVIDERS as readonly unknown[]).includes(value)) {
+    throw new AccountError("Unknown sign-in method");
+  }
+  return value as AvatarProvider;
+}
+
+/**
+ * Stop `provider` from signing in to this account until it's linked again. Refused if it would
+ * leave no way to sign in. The avatar is left as it is.
+ */
+export async function unlinkProvider(userId: string, provider: unknown) {
+  await connectDb();
+  const which = parseProvider(provider);
+  const user = await UserModel.findById(userId).lean<UserDoc>();
+  if (!user) throw new AccountError("Account not found");
+  const remaining = activeSignInMethods(user).filter((m) => m !== which);
+  if (remaining.length === 0) {
+    throw new AccountError(
+      `${PROVIDER_NAMES[which]} is your only way to sign in. Set a password first.`,
+    );
+  }
+  await UserModel.updateOne({ _id: user._id }, { $addToSet: { unlinkedProviders: which } });
+}
+
+/**
+ * Start linking `provider` from the Account page. Returns the value for the link cookie, which
+ * the sign-in callback checks with `allowOAuthSignIn` when the provider sends them back.
+ */
+export async function startLink(userId: string, provider: unknown): Promise<string> {
+  await connectDb();
+  const which = parseProvider(provider);
+  const { token, tokenHash } = newToken();
+  await UserModel.updateOne(
+    { _id: userId },
+    {
+      $set: {
+        linkRequest: {
+          provider: which,
+          tokenHash,
+          expiresAt: new Date(Date.now() + LINK_LIFETIME_MS),
+        },
+      },
+    },
+  );
+  return `${which}.${userId}.${token}`;
+}
+
+/** Why a Google or GitHub sign-in was refused, for the error message. */
+export type OAuthRefusal = "unlinked" | "link-mismatch";
+
+/**
+ * Whether a verified Google or GitHub sign-in for `email` may go ahead. Refused if the account
+ * unlinked that provider, unless this is the Link it started (`linkCookie`, from `startLink`),
+ * which relinks it. A Link that came back with another account's email is refused too, rather
+ * than signing them in to that account.
+ */
+export async function allowOAuthSignIn(
+  provider: AvatarProvider,
+  email: string,
+  linkCookie: string | undefined,
+): Promise<true | OAuthRefusal> {
+  await connectDb();
+  const user = await UserModel.findOne({ email: email.toLowerCase() }).lean<UserDoc>();
+  const [cookieProvider, cookieUserId, token] = (linkCookie ?? "").split(".");
+  const linking = cookieProvider === provider && !!cookieUserId && !!token;
+  if (linking) {
+    const requester = Types.ObjectId.isValid(cookieUserId)
+      ? await UserModel.findById(cookieUserId).lean<UserDoc>()
+      : null;
+    const request = requester?.linkRequest;
+    const valid =
+      !!request &&
+      request.provider === provider &&
+      request.tokenHash === hashToken(token) &&
+      request.expiresAt.getTime() > Date.now();
+    if (valid) {
+      await UserModel.updateOne({ _id: requester!._id }, { $set: { linkRequest: null } });
+      if (!user || !user._id.equals(requester!._id)) return "link-mismatch";
+      await UserModel.updateOne({ _id: user._id }, { $pull: { unlinkedProviders: provider } });
+      return true;
+    }
+  }
+  return user?.unlinkedProviders?.includes(provider) ? "unlinked" : true;
+}

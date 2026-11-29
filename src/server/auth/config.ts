@@ -3,8 +3,10 @@ import type { Provider } from "next-auth/providers";
 import Credentials from "next-auth/providers/credentials";
 import GitHub from "next-auth/providers/github";
 import Google from "next-auth/providers/google";
+import { cookies } from "next/headers";
 import { z } from "zod";
 import {
+  allowOAuthSignIn,
   checkPassword,
   currentSessionState,
   recordSignIn,
@@ -12,6 +14,7 @@ import {
   type SignInMethod,
 } from "./accounts";
 import { oauthEmailVerified } from "./oauth";
+import { LINK_COOKIE } from "./link-cookie";
 
 declare module "next-auth" {
   interface Session {
@@ -82,7 +85,16 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
         profile: profile as Record<string, unknown> | undefined,
         accessToken: account.access_token,
       });
-      return verified || "/signin?error=UnverifiedEmail";
+      if (!verified || !user.email) return "/signin?error=UnverifiedEmail";
+      // An account can switch Google or GitHub off; a Link from its Account page switches it back.
+      const jar = await cookies();
+      const linkCookie = jar.get(LINK_COOKIE)?.value;
+      if (linkCookie) jar.delete(LINK_COOKIE);
+      const allowed = await allowOAuthSignIn(account.provider, user.email, linkCookie);
+      if (allowed === "unlinked") return `/signin?error=Unlinked&provider=${account.provider}`;
+      if (allowed === "link-mismatch")
+        return `/account?error=LinkMismatch&provider=${account.provider}`;
+      return true;
     },
     async jwt({ token, user, account }) {
       // `user` is only present on sign-in: create or update our own user record then.

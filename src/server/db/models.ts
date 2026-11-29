@@ -37,6 +37,10 @@ export interface UserDoc extends Timestamps {
    * asked once a provider photo is available); missing on accounts from before the choice.
    */
   avatarChosenAt?: Date | null;
+  /** Providers switched off for this account: signing in with them is refused until relinked. */
+  unlinkedProviders?: AvatarProvider[];
+  /** A Link started on the Account page, checked when the provider sends them back. */
+  linkRequest?: { provider: AvatarProvider; tokenHash: string; expiresAt: Date } | null;
 }
 
 /** Sign-in providers whose profile photo can be an avatar. */
@@ -213,6 +217,8 @@ const userSchema = new Schema<UserDoc>(
     signInMethods: { type: [String], default: undefined },
     providerImages: { google: { type: String }, github: { type: String } },
     avatarChosenAt: { type: Date },
+    unlinkedProviders: { type: [String], default: undefined },
+    linkRequest: { provider: String, tokenHash: String, expiresAt: Date },
   },
   { timestamps: true },
 );

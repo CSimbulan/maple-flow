@@ -34,14 +34,21 @@ async function signInWith(provider: string, options: Record<string, unknown> = {
 export default async function SignInPage({
   searchParams,
 }: {
-  searchParams: Promise<{ error?: string }>;
+  searchParams: Promise<{ error?: string; provider?: string }>;
 }) {
   if ((await auth())?.user?.id) redirect("/");
-  const { error } = await searchParams;
+  const { error, provider } = await searchParams;
+  const providerName = oauthProviders.find((p) => p.id === provider)?.name ?? "That sign-in method";
 
   return (
     <AuthCard title="Maple Flow" subtitle="Sign in to see your boards.">
-      {error && <Alert severity="error">{ERRORS[error] ?? "Sign-in failed. Try again."}</Alert>}
+      {error && (
+        <Alert severity="error">
+          {error === "Unlinked"
+            ? `${providerName} is unlinked from this account. Sign in another way, then link it again from your Account page.`
+            : (ERRORS[error] ?? "Sign-in failed. Try again.")}
+        </Alert>
+      )}
 
       {oauthProviders.length > 0 && (
         <Stack spacing={1.5}>

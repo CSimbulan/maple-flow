@@ -2,7 +2,7 @@
 
 import { AuthError } from "next-auth";
 import { revalidatePath } from "next/cache";
-import { headers } from "next/headers";
+import { cookies, headers } from "next/headers";
 import {
   AccountError,
   changePassword,
@@ -12,8 +12,11 @@ import {
   resetPassword,
   setPassword,
   signUp,
+  startLink,
+  unlinkProvider,
   updateName,
 } from "@/server/auth/accounts";
+import { LINK_COOKIE } from "@/server/auth/link-cookie";
 import { auth, signIn } from "@/server/auth/config";
 
 // Server actions for the sign-in, sign-up, password and Account pages. Each returns a FormState
@@ -195,5 +198,42 @@ export async function chooseAvatarAction(source: string): Promise<FormState> {
   } catch (err) {
     return failure(err);
   }
+  return null;
+}
+
+/** Switch Google or GitHub off for this account (it can be linked again). */
+export async function unlinkProviderAction(provider: string): Promise<FormState> {
+  const session = await auth();
+  if (!session?.user?.id) return { error: "Sign in first." };
+  try {
+    await unlinkProvider(session.user.id, provider);
+  } catch (err) {
+    return failure(err);
+  }
+  revalidatePath("/account");
+  return null;
+}
+
+/**
+ * Link Google or GitHub: remember the request in a short-lived cookie, then send them through
+ * the provider's sign-in, which comes back to the Account page.
+ */
+export async function linkProviderAction(provider: string): Promise<FormState> {
+  const session = await auth();
+  if (!session?.user?.id) return { error: "Sign in first." };
+  let value: string;
+  try {
+    value = await startLink(session.user.id, provider);
+  } catch (err) {
+    return failure(err);
+  }
+  (await cookies()).set(LINK_COOKIE, value, {
+    httpOnly: true,
+    sameSite: "lax",
+    secure: process.env.NODE_ENV === "production",
+    path: "/",
+    maxAge: 10 * 60,
+  });
+  await signIn(provider, { redirectTo: `/account?linked=${provider}` });
   return null;
 }

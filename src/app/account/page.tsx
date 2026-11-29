@@ -1,8 +1,5 @@
-import CheckCircleIcon from "@mui/icons-material/CheckCircle";
-import RadioButtonUncheckedIcon from "@mui/icons-material/RadioButtonUnchecked";
 import Alert from "@mui/material/Alert";
 import Paper from "@mui/material/Paper";
-import Stack from "@mui/material/Stack";
 import Typography from "@mui/material/Typography";
 import type { Metadata } from "next";
 import type { ReactNode } from "react";
@@ -10,7 +7,8 @@ import { AppShell } from "@/client/components/AppShell";
 import { NameForm, SavePasswordForm } from "@/client/components/AuthForms";
 import { AvatarSetting } from "@/client/components/AvatarPicker";
 import { PageContainer } from "@/client/components/OrgPages";
-import { avatarOptions } from "@/server/auth/accounts";
+import { activeSignInMethods, avatarOptions } from "@/server/auth/accounts";
+import { SignInMethods } from "@/client/components/SignInMethods";
 import { oauthProviders } from "@/server/auth/config";
 import { requireUser } from "@/server/auth/session";
 import { connectDb } from "@/server/db/connect";
@@ -29,34 +27,19 @@ function Section({ title, children }: { title: string; children: ReactNode }) {
   );
 }
 
-/** One way to sign in, ticked once it's been used. */
-function Method({ name, used, note }: { name: string; used: boolean; note: string }) {
-  return (
-    <Stack direction="row" spacing={1.5} sx={{ alignItems: "center" }}>
-      {used ? (
-        <CheckCircleIcon fontSize="small" color="success" titleAccess="Used" />
-      ) : (
-        <RadioButtonUncheckedIcon fontSize="small" color="disabled" titleAccess="Not used yet" />
-      )}
-      <Typography sx={{ minWidth: 72, fontWeight: 600 }}>{name}</Typography>
-      <Typography variant="body2" color="text.secondary">
-        {note}
-      </Typography>
-    </Stack>
-  );
-}
-
 /** /account: your name, how you sign in, and your password. */
 export default async function AccountPage({
   searchParams,
 }: {
-  searchParams: Promise<{ saved?: string }>;
+  searchParams: Promise<{ saved?: string; linked?: string; error?: string; provider?: string }>;
 }) {
   const sessionUser = await requireUser();
   await connectDb();
   const user = await UserModel.findById(sessionUser.id).lean<UserDoc>();
   if (!user) return null;
-  const { saved } = await searchParams;
+  const { saved, linked, error, provider } = await searchParams;
+  const unlinked = new Set<string>(user.unlinkedProviders ?? []);
+  const providerName = (id?: string) => oauthProviders.find((p) => p.id === id)?.name ?? "That";
   const methods = new Set(user.signInMethods ?? []);
   const hasPassword = !!user.passwordHash;
   const verified = isEmailVerified(user);
@@ -91,21 +74,25 @@ export default async function AccountPage({
           <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
             They all lead to this account as long as they use {user.email}.
           </Typography>
-          <Stack spacing={1.5}>
-            {oauthProviders.map((p) => (
-              <Method
-                key={p.id}
-                name={p.name}
-                used={methods.has(p.id)}
-                note={methods.has(p.id) ? "Used to sign in" : "Not used yet"}
-              />
-            ))}
-            <Method
-              name="Password"
-              used={hasPassword}
-              note={hasPassword ? "Set" : "Not set: add one below"}
-            />
-          </Stack>
+          {linked && (
+            <Alert severity="success" sx={{ mb: 2 }}>
+              {providerName(linked)} is linked. You can sign in with it again.
+            </Alert>
+          )}
+          {error === "LinkMismatch" && (
+            <Alert severity="error" sx={{ mb: 2 }}>
+              That {providerName(provider)} account uses a different email, so it wasn&apos;t
+              linked. Sign in to {providerName(provider)} with {user.email} and try again.
+            </Alert>
+          )}
+          <SignInMethods
+            providers={oauthProviders.map((p) => ({
+              ...p,
+              status: unlinked.has(p.id) ? "unlinked" : methods.has(p.id) ? "linked" : "unused",
+            }))}
+            hasPassword={hasPassword}
+            activeCount={activeSignInMethods(user).length}
+          />
         </Section>
 
         <Section title={hasPassword ? "Change Password" : "Set a Password"}>

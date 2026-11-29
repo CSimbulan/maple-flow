@@ -114,6 +114,11 @@ reported, never thrown, so sign-up still works.
   has a provider photo (`avatarChosenAt: null`; missing = an older account, never asked); the
   Account page switches it any time (`chooseAvatar`). Pages read the name and avatar from the
   database in `requireUser`, not from the session, so they match whichever way someone signed in.
+- **Unlinking**: the Account page can switch Google/GitHub off (`unlinkedProviders`;
+  `unlinkProvider` refuses the last way to sign in). The `signIn` callback refuses an unlinked
+  provider (`allowOAuthSignIn`) unless the sign-in is a Link started on the Account page: the
+  `mf-link` cookie carries a token whose hash is in `linkRequest` (10 minutes, single use), and
+  a Link that comes back with another account's email is refused rather than switching accounts.
 - Emailed links store only a SHA-256 of their token (`EmailToken`, TTL-expired, one per user and
   kind, at most one email a minute). `email.ts` sends through Brevo; without `BREVO_API_KEY` it
   logs the email and keeps it in an in-memory outbox (on `globalThis`), which tests and the
