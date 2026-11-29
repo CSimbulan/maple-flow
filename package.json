@@ -5,6 +5,7 @@
   "scripts": {
     "dev": "next dev",
     "dev:memory": "tsx scripts/dev-memory.mts",
+    "dev:memory:email": "tsx scripts/dev-memory.mts --send-email",
     "build": "next build",
     "start": "next start",
     "lint": "eslint",

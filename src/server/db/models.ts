@@ -15,6 +15,57 @@ export interface UserDoc extends Timestamps {
   /** Starred boards and workspaces, in the order starred. May include ones they've lost. */
   favoriteBoardIds: Types.ObjectId[];
   favoriteOrgIds: Types.ObjectId[];
+  /** scrypt hash for email-and-password sign-in (see auth/passwords.ts); null if none set. */
+  passwordHash?: string | null;
+  /**
+   * When the email was confirmed. Null for an email-and-password sign-up that hasn't confirmed
+   * yet; missing on users from before passwords existed, who all came through OAuth or the dev
+   * login and count as confirmed (see isEmailVerified).
+   */
+  emailVerifiedAt?: Date | null;
+  /** Bumped to sign out existing sessions (password changes, a verified takeover). */
+  sessionVersion?: number;
+  /** How they've signed in: "google", "github", "password" (and "dev" in development). */
+  signInMethods?: string[];
+  /**
+   * The latest photo from each OAuth provider, kept so they can be offered as avatars. `image`
+   * (the avatar everyone sees) is set once, when the account is created, then only by choice.
+   */
+  providerImages?: Partial<Record<AvatarProvider, string>>;
+  /**
+   * When they picked their avatar. Null for a new account that hasn't been asked yet (they're
+   * asked once a provider photo is available); missing on accounts from before the choice.
+   */
+  avatarChosenAt?: Date | null;
+}
+
+/** Sign-in providers whose profile photo can be an avatar. */
+export const AVATAR_PROVIDERS = ["google", "github"] as const;
+export type AvatarProvider = (typeof AVATAR_PROVIDERS)[number];
+
+/** Whether a user's email is confirmed. Missing means a user from before confirmation existed. */
+export const isEmailVerified = (u: Pick<UserDoc, "emailVerifiedAt">) => u.emailVerifiedAt !== null;
+
+/**
+ * A query for the user with `email`, if it's confirmed. People can only be added to workspaces
+ * and boards by a confirmed email, so an unconfirmed sign-up can't receive someone else's invites.
+ */
+export const confirmedEmail = (email: string) => ({
+  email,
+  // A missing field (users from before confirmation) counts as confirmed; only null doesn't.
+  emailVerifiedAt: { $not: { $type: "null" as const } },
+});
+
+export const EMAIL_TOKEN_KINDS = ["verify", "password"] as const;
+export type EmailTokenKind = (typeof EMAIL_TOKEN_KINDS)[number];
+
+/** A link emailed to confirm an address or set a password. Only the token's hash is stored. */
+export interface EmailTokenDoc extends Timestamps {
+  _id: Types.ObjectId;
+  userId: Types.ObjectId;
+  kind: EmailTokenKind;
+  tokenHash: string;
+  expiresAt: Date;
 }
 
 export interface OrganizationDoc extends Timestamps {
@@ -156,9 +207,27 @@ const userSchema = new Schema<UserDoc>(
     startPage: { type: String, enum: START_PAGES },
     favoriteBoardIds: { type: [ObjectId], ref: "Board", default: [] },
     favoriteOrgIds: { type: [ObjectId], ref: "Organization", default: [] },
+    passwordHash: { type: String },
+    emailVerifiedAt: { type: Date },
+    sessionVersion: { type: Number },
+    signInMethods: { type: [String], default: undefined },
+    providerImages: { google: { type: String }, github: { type: String } },
+    avatarChosenAt: { type: Date },
   },
   { timestamps: true },
 );
+
+const emailTokenSchema = new Schema<EmailTokenDoc>(
+  {
+    userId: { type: ObjectId, ref: "User", required: true },
+    kind: { type: String, enum: EMAIL_TOKEN_KINDS, required: true },
+    tokenHash: { type: String, required: true, unique: true },
+    // MongoDB removes them once expired (the TTL monitor runs about once a minute).
+    expiresAt: { type: Date, required: true, index: { expires: 0 } },
+  },
+  { timestamps: true },
+);
+emailTokenSchema.index({ userId: 1, kind: 1 });
 
 const organizationSchema = new Schema<OrganizationDoc>(
   {
@@ -278,6 +347,7 @@ function model<T>(name: string, schema: Schema<T>): Model<T> {
 }
 
 export const UserModel = model("User", userSchema);
+export const EmailTokenModel = model("EmailToken", emailTokenSchema);
 export const OrganizationModel = model("Organization", organizationSchema);
 export const ProjectModel = model("Project", projectSchema);
 export const BoardModel = model("Board", boardSchema);

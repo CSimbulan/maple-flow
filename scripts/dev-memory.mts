@@ -1,11 +1,14 @@
 // Runs `next dev` against a throwaway in-memory MongoDB with dev login on.
 // Handy before Atlas is set up, and used by the Playwright tests. Data is lost when it stops.
+// Emails are printed to the log unless run with --send-email (npm run dev:memory:email), which
+// keeps BREVO_API_KEY from .env.local so they're really sent.
 import { spawn } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { createRequire } from "node:module";
 import { MongoMemoryServer } from "mongodb-memory-server";
 
 const port = process.env.PORT ?? "3000";
+const sendEmail = process.argv.includes("--send-email");
 const mongo = await MongoMemoryServer.create();
 const uri = mongo.getUri("maple-flow");
 console.log(`In-memory MongoDB at ${uri}`);
@@ -19,6 +22,10 @@ const child = spawn(process.execPath, [nextBin, "dev", "--port", port], {
     MONGODB_URI: uri,
     AUTH_DEV_LOGIN: "true",
     AUTH_SECRET: process.env.AUTH_SECRET || randomBytes(32).toString("base64"),
+    // Real email only when asked for: otherwise emails go to the server log instead.
+    ...(sendEmail ? {} : { BREVO_API_KEY: "" }),
+    // Emailed links and Auth.js callbacks point at this server, whatever .env.local says.
+    AUTH_URL: `http://localhost:${port}`,
   },
 });
 

@@ -23,12 +23,17 @@ import { OrgSwitcher } from "./OrgSwitcher";
 import { Sidebar } from "./Sidebar";
 import { MapleLogo } from "./MapleLogo";
 import { UserAvatar } from "./UserAvatar";
+import { ConfirmEmailBanner } from "./AuthForms";
+import { AvatarChoiceDialog } from "./AvatarPicker";
+import type { AvatarOption } from "@/server/auth/accounts";
 
 export type FrameUser = {
   id: string;
   name: string | null;
   email: string | null;
   image: string | null;
+  /** False while their email isn't confirmed: shows the banner. */
+  verified: boolean;
 };
 
 const SIDEBAR_WIDTH = 248;
@@ -44,12 +49,15 @@ export const BAR_AVATAR_SIZE = 30;
 export function AppFrame({
   user,
   signOutAction,
+  avatarChoices,
   orgId: initialOrgId,
   sidebar = "docked",
   children,
 }: {
   user: FrameUser;
   signOutAction: () => Promise<void>;
+  /** Avatars to ask them to pick from, once (null: don't ask). */
+  avatarChoices?: AvatarOption[] | null;
   orgId?: string;
   sidebar?: "docked" | "drawer";
   children: ReactNode;
@@ -141,6 +149,9 @@ export function AppFrame({
                   <ListItemText primary={user.name ?? "Signed in"} secondary={user.email} />
                 </Box>
                 <Divider />
+                <MenuItem component={Link} href="/account" onClick={() => setAccountAnchor(null)}>
+                  Account
+                </MenuItem>
                 <form action={signOutAction}>
                   <MenuItem component="button" type="submit" sx={{ width: "100%" }}>
                     Sign Out
@@ -149,6 +160,10 @@ export function AppFrame({
               </Menu>
             </Toolbar>
           </AppBar>
+          {!user.verified && <ConfirmEmailBanner email={user.email} />}
+          {avatarChoices && (
+            <AvatarChoiceDialog person={user} current={user.image} options={avatarChoices} />
+          )}
 
           <Box sx={{ display: "flex", flexGrow: 1, minHeight: 0 }}>
             {docked && (

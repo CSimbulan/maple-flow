@@ -13,6 +13,7 @@ import {
   CommentModel,
   ListModel,
   UserModel,
+  confirmedEmail,
   type BoardDoc,
   type CardDoc,
   type ListDoc,
@@ -295,7 +296,7 @@ export function buildSchema() {
         resolve: async (_root, args, ctx) => {
           const board = await requireBoardAccess(ctx, args.boardId);
           const input = parse(z.object({ email }), args);
-          const user = await UserModel.findOne({ email: input.email }).lean<UserDoc>();
+          const user = await UserModel.findOne(confirmedEmail(input.email)).lean<UserDoc>();
           if (!user) throw badInput("No one with that email has signed in to Maple Flow yet");
           if (await canOpenBoard(ctx, board, user._id.toString())) {
             throw badInput(`${input.email} can already open this board`);

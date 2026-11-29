@@ -19,7 +19,7 @@ const cardsIn = (page: Page, list: string) =>
 
 test("create a board, add cards, and drag them between lists", async ({ page }) => {
   await page.goto("/signin");
-  await page.getByLabel("Email").fill(`e2e-${Date.now()}@example.test`);
+  await page.getByLabel("Dev Email").fill(`e2e-${Date.now()}@example.test`);
   await page.getByRole("button", { name: "Sign In (Dev)" }).click();
   // New users land on their home page and get a "Personal" workspace with a "General" project.
   await expect(page).toHaveURL(/\/home$/);

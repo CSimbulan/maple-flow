@@ -16,6 +16,7 @@ Material UI 9 and dnd-kit. Package manager is **npm** (pnpm isn't installed). Re
 ```bash
 npm run dev            # next dev on :3000, using MONGODB_URI from .env.local (live Atlas data)
 npm run dev:memory     # next dev against a throwaway in-memory MongoDB, dev login on; PORT=… to change port
+npm run dev:memory:email   # same, but really sends email through Brevo (BREVO_API_KEY in .env.local)
 npm test               # Vitest: unit tests + GraphQL API tests (in-memory MongoDB)
 npx vitest run test/graphql.test.ts -t "restores a card"   # one file / one test by name
 npm run test:e2e       # Playwright (needs `npx playwright install chromium` once); starts dev:memory on :3100
@@ -31,11 +32,15 @@ in `src/client/operations.ts`. `schema.graphql` and `src/gql/` are generated and
 ### Environment
 
 `.env.local` (template: `.env.example`): `MONGODB_URI` (Atlas; include the database name),
-`AUTH_SECRET`, optional `AUTH_GITHUB_*` / `AUTH_GOOGLE_*`, and `AUTH_DEV_LOGIN="true"` for an
-email-only sign-in that is ignored in production. **`npm run dev` reads and writes the live Atlas
-database**; use `npm run dev:memory` (or the tests) for experiments. `dev:memory` sets
-`MONGODB_URI`, `AUTH_DEV_LOGIN` and a random `AUTH_SECRET` in the process env, which wins over
-`.env.local`.
+`AUTH_SECRET`, optional `AUTH_GITHUB_*` / `AUTH_GOOGLE_*`, `AUTH_URL`, `BREVO_API_KEY` /
+`EMAIL_FROM` (email; without a key, emails are printed to the server log), and
+`AUTH_DEV_LOGIN="true"` for an email-only sign-in that is ignored in production. **`npm run dev`
+reads and writes the live Atlas database**; use `npm run dev:memory` (or the tests) for
+experiments. `dev:memory` sets `MONGODB_URI`, `AUTH_DEV_LOGIN`, a random `AUTH_SECRET`, its own
+`AUTH_URL` and an empty `BREVO_API_KEY` (unless run as `dev:memory:email`) in the process env,
+which wins over `.env.local`. Brevo only accepts API calls from IPs authorised under Settings →
+Security → Authorized IPs (or with "Block unknown IP addresses" off); a refused send is logged and
+reported, never thrown, so sign-up still works.
 
 ### Dev server gotchas
 
@@ -58,8 +63,9 @@ database**; use `npm run dev:memory` (or the tests) for experiments. `dev:memory
 - `src/server/db/`: Mongoose connection, models, `cascade.ts` (permanent deletes of
   projects → boards → lists → cards) and `workspace.ts` (`ensureWorkspace`, `createOrganization`).
 - `src/server/auth/`: Auth.js with JWT sessions. There's no DB adapter (it needs MongoDB driver 6;
-  Mongoose 9 ships 7): the `jwt` callback upserts the user by email and stores its id as `uid`.
-  Server components call `requireUser()`.
+  Mongoose 9 ships 7): the `jwt` callback calls `recordSignIn` (`accounts.ts`), which upserts the
+  user by email, and stores `uid`, `sv` (session version) and `verified` in the token. Server
+  components call `requireUser()`. See "Sign-in" below.
 - `src/client/`: Apollo operations, components, drag-and-drop helpers. `src/lib/` is shared by
   both sides (fractional positions, cookie name).
 
@@ -84,6 +90,34 @@ database**; use `npm run dev:memory` (or the tests) for experiments. `dev:memory
   and tag names in. Reorders within a list and side effects of board-level actions (tag deletes,
   member removal, list archiving) aren't logged. Deleting cards/lists/boards must also delete
   their comments and activity (`deleteCardHistory`, `deleteBoards`).
+
+### Sign-in (`src/server/auth/`, `src/app/auth-actions.ts`)
+
+- Google, GitHub (when their keys are set) and email + password (`Credentials` id `password`),
+  plus the dev login in development. **One account per email**: every method that proves the
+  same address reaches the same user.
+- The rule that keeps that safe: an email only joins accounts once it's proven. `oauth.ts`
+  accepts a Google/GitHub email only if the provider verified it (GitHub via `/user/emails`).
+  Password sign-ups start unconfirmed (`emailVerifiedAt: null`; a _missing_ field means a user
+  from before this existed, counted as verified) and are signed in with a banner until they
+  open the emailed link. Unconfirmed users can't be added to workspaces or boards
+  (`confirmedEmail`). A verified OAuth sign-in on an unconfirmed account takes it over: the
+  password is removed and `sessionVersion` bumped.
+- `sessionVersion` ends other sessions: the `jwt` callback re-reads it (every request while
+  unconfirmed, every 5 minutes otherwise) and returns null on a mismatch. Password resets and
+  changes bump it; the Account page then signs the current session in again.
+- Sign-up for an email that already signs in with Google/GitHub never sets a password: it emails
+  a set-password link (`/reset-password`), as does Forgot Password. `/account` sets or changes it.
+- **Name and avatar are set once**, when the account is created (`$setOnInsert` in
+  `recordSignIn`); later sign-ins only refresh `providerImages.google/github`. A new account is
+  asked once to pick an avatar (`AvatarChoiceDialog`, from `requireUser().avatarChoices`) when it
+  has a provider photo (`avatarChosenAt: null`; missing = an older account, never asked); the
+  Account page switches it any time (`chooseAvatar`). Pages read the name and avatar from the
+  database in `requireUser`, not from the session, so they match whichever way someone signed in.
+- Emailed links store only a SHA-256 of their token (`EmailToken`, TTL-expired, one per user and
+  kind, at most one email a minute). `email.ts` sends through Brevo; without `BREVO_API_KEY` it
+  logs the email and keeps it in an in-memory outbox (on `globalThis`), which tests and the
+  dev-only `/api/dev/last-email` read.
 
 ### Naming: workspace vs organization
 

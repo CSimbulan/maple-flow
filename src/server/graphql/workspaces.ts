@@ -11,6 +11,7 @@ import {
   OrganizationModel,
   ProjectModel,
   UserModel,
+  confirmedEmail,
   type BoardDoc,
   type ActivityDoc,
   type CardDoc,
@@ -661,7 +662,7 @@ export function defineWorkspaceSchema({
       resolve: async (_root, args, ctx) => {
         const org = await requireOrgMember(ctx, args.workspaceId);
         const input = parse(z.object({ email }), args);
-        const user = await UserModel.findOne({ email: input.email }).lean<UserDoc>();
+        const user = await UserModel.findOne(confirmedEmail(input.email)).lean<UserDoc>();
         if (!user) throw badInput("No one with that email has signed in to Maple Flow yet");
         if (isOrgMember(org, user._id.toString())) {
           throw badInput(`${input.email} is already in this workspace`);

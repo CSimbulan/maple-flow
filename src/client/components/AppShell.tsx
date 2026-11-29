@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import type { AvatarOption } from "@/server/auth/accounts";
 import { signOut } from "@/server/auth/config";
 import { AppFrame } from "./AppFrame";
 
@@ -7,6 +8,10 @@ type ShellUser = {
   name?: string | null;
   email?: string | null;
   image?: string | null;
+  /** Whether their email is confirmed (false shows the confirm-your-email banner). */
+  verified?: boolean;
+  /** Set when they should be asked, once, to pick an avatar from these. */
+  avatarChoices?: AvatarOption[] | null;
 };
 
 async function signOutAction() {
@@ -33,7 +38,9 @@ export function AppShell({
         name: user.name ?? null,
         email: user.email ?? null,
         image: user.image ?? null,
+        verified: user.verified !== false,
       }}
+      avatarChoices={user.avatarChoices ?? null}
       signOutAction={signOutAction}
       orgId={orgId}
       sidebar={sidebar}
