@@ -1,4 +1,5 @@
 import mongoose, { Schema, type Model, type Types } from "mongoose";
+import { FEEDBACK_TYPES, type FeedbackType } from "../../lib/feedback";
 import { PRIORITIES, type Priority } from "../../lib/priority";
 import { START_PAGES, type StartPage } from "../../lib/start-page";
 
@@ -140,6 +141,33 @@ export interface RateLimitDoc {
   key: string;
   count: number;
   expiresAt: Date;
+}
+
+/**
+ * A bug report or other feedback sent from /feedback (see src/server/feedback.ts). It's also
+ * emailed to CONTACT_EMAIL; this copy keeps it if the email fails.
+ */
+export interface FeedbackDoc extends Timestamps {
+  _id: Types.ObjectId;
+  userId: Types.ObjectId;
+  type: FeedbackType;
+  /** One of FEEDBACK_AREAS, or null for "Not sure". */
+  area: string | null;
+  subject: string;
+  message: string;
+  /** Steps to Reproduce: bug reports only, optional. */
+  steps: string | null;
+  /** Whether they said we can reply to their email. */
+  allowReply: boolean;
+  /** The page they were on (a path on this site), if they came from one. */
+  page: string | null;
+  /** Their browser's user agent and window size, for bug reports. */
+  userAgent: string | null;
+  viewport: string | null;
+  /** Which build they were using (appVersion()). */
+  appVersion: string;
+  /** Whether the email to CONTACT_EMAIL went out. */
+  emailed: boolean;
 }
 
 export interface OrganizationDoc extends Timestamps {
@@ -533,6 +561,24 @@ const activitySchema = new Schema<ActivityDoc>(
 );
 activitySchema.index({ cardId: 1, createdAt: 1 });
 
+const feedbackSchema = new Schema<FeedbackDoc>(
+  {
+    userId: { type: ObjectId, ref: "User", required: true, index: true },
+    type: { type: String, enum: FEEDBACK_TYPES, required: true },
+    area: { type: String, default: null },
+    subject: { type: String, required: true },
+    message: { type: String, required: true },
+    steps: { type: String, default: null },
+    allowReply: { type: Boolean, default: false },
+    page: { type: String, default: null },
+    userAgent: { type: String, default: null },
+    viewport: { type: String, default: null },
+    appVersion: { type: String, required: true },
+    emailed: { type: Boolean, default: false },
+  },
+  { timestamps: true },
+);
+
 function model<T>(name: string, schema: Schema<T>): Model<T> {
   // This file runs more than once in one server: Next.js dev reloads it, and the page code and the
   // API code each load their own copy. So a model can already exist. Replace it rather than reuse
@@ -555,3 +601,4 @@ export const ListModel = model("List", listSchema);
 export const CardModel = model("Card", cardSchema);
 export const CommentModel = model("Comment", commentSchema);
 export const ActivityModel = model("Activity", activitySchema);
+export const FeedbackModel = model("Feedback", feedbackSchema);

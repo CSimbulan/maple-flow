@@ -138,6 +138,21 @@ reported, never thrown, so sign-up still works.
   logs the email and keeps it in an in-memory outbox (on `globalThis`), which tests and the
   dev-only `/api/dev/last-email` read.
 
+### Feedback (`src/app/feedback/`, `src/server/feedback.ts`)
+
+Modelled on Celadon's Send Feedback page. The account menu opens `/feedback?from=<page>`
+(signed-in only); `areaForPath` (`src/lib/feedback.ts`) starts the Area on that page's part of
+the app. The form has Type (Bug Report / Idea / Other), Area (or Not sure), Subject, Message,
+Steps to Reproduce (bug reports only), "You can reply to me at …" and "Include my browser,
+device and window size" (both on by default). It adds the page itself, and the user agent and
+window size unless that's unticked (`shareDevice: false` makes the server drop them, and the
+email says "Not shared"); the server adds `appVersion()` (commit and Vercel environment).
+A report is saved in `FeedbackModel` and then emailed to `CONTACT_EMAIL` (`feedbackEmailMessage`
+with name, email and user ID; reply-to is the sender only when they allow it and their email is
+confirmed). A failed email is logged and leaves `emailed: false`, so the report isn't lost. 5 an
+hour per person (`hitLimit("feedback:<userId>")`). It's a server action, not GraphQL, so tokens
+can't send it. Update `/privacy` when the fields change.
+
 ### Naming: workspace vs organization
 
 The API and UI say **Workspace**; MongoDB stores them as `organizations` (`OrganizationModel`,

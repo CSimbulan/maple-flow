@@ -16,6 +16,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { BRAND, BRAND_GRADIENT } from "@/brand";
+import { feedbackHref } from "@/lib/feedback";
 import { HOME_PATH } from "@/lib/start-page";
 import { getApolloClient } from "../apollo/client";
 import { CurrentOrgContext, rememberOrg } from "../current-org";
@@ -69,7 +70,8 @@ export function AppFrame({
   // The URL's organization wins; pages without one in the URL (boards) report theirs instead.
   // The home page spans every workspace, so it has none.
   const [reportedOrgId, setOrgId] = useState<string | null>(null);
-  const onHome = usePathname() === HOME_PATH;
+  const pathname = usePathname();
+  const onHome = pathname === HOME_PATH;
   const orgId = onHome ? null : (initialOrgId ?? reportedOrgId);
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [accountAnchor, setAccountAnchor] = useState<HTMLElement | null>(null);
@@ -160,6 +162,13 @@ export function AppFrame({
                   <Divider />
                   <MenuItem component={Link} href="/account" onClick={() => setAccountAnchor(null)}>
                     Account
+                  </MenuItem>
+                  <MenuItem
+                    component={Link}
+                    href={feedbackHref(pathname)}
+                    onClick={() => setAccountAnchor(null)}
+                  >
+                    Send Feedback
                   </MenuItem>
                   <form action={signOutAction}>
                     <MenuItem component="button" type="submit" sx={{ width: "100%" }}>

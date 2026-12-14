@@ -35,6 +35,17 @@ export function contactEmail(env: Env = process.env): string {
 }
 
 /**
+ * Which build is running, for bug reports: the commit's short hash and the Vercel environment
+ * ("a1b2c3d (production)"), or "local" off Vercel.
+ */
+export function appVersion(env: Env = process.env): string {
+  const sha = env.VERCEL_GIT_COMMIT_SHA?.trim().slice(0, 7);
+  if (!sha) return "local";
+  const where = env.VERCEL_ENV?.trim();
+  return where ? `${sha} (${where})` : sha;
+}
+
+/**
  * The site's address for links in emails, e.g. "https://mapleflow.app": AUTH_URL, else the
  * deployment's own Vercel address, else null (the caller falls back to the request's Host,
  * which is only safe locally: a forged Host would put another site's address in the link).

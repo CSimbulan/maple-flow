@@ -9,7 +9,7 @@ export const metadata: Metadata = { title: "Privacy Policy · Maple Flow" };
 export const dynamic = "force-dynamic";
 
 /** Bump when the text changes in substance (shown under the title). */
-const UPDATED = "December 13, 2026";
+const UPDATED = "December 14, 2026";
 
 const P = ({ children }: { children: React.ReactNode }) => (
   <Typography sx={{ mb: 1.5 }}>{children}</Typography>
@@ -67,6 +67,14 @@ export default function PrivacyPage() {
         name, so they read &ldquo;you via Claude Code&rdquo;.
       </P>
       <P>
+        <strong>Feedback you send.</strong> When you use Send Feedback, we store what you write (its
+        type, area, subject, message and any steps to reproduce) and whether we may reply, with your
+        account, the page you came from, which version of Maple Flow you were using and, unless you
+        untick them, your browser and device (its user agent) and window size. We email all of it,
+        with your name, email address and account ID, to ourselves through Brevo. We use it to fix
+        problems and improve Maple Flow, and reply by email only if you allow it.
+      </P>
+      <P>
         <strong>Security records.</strong> To keep accounts safe we briefly keep:
       </P>
       <List>
@@ -76,6 +84,7 @@ export default function PrivacyPage() {
         </Item>
         <Item>a count of wrong passwords entered for an email address, for 15 minutes;</Item>
         <Item>a count of requests made with each API token, for one minute;</Item>
+        <Item>a count of the feedback messages you send, for one hour;</Item>
         <Item>
           a count of sign-ups and password-reset requests from each network (IP) address, for one
           hour, to stop automated abuse.
@@ -117,6 +126,7 @@ export default function PrivacyPage() {
           to email you about your account: confirming your email address and resetting your
           password. We don&apos;t send marketing email;
         </Item>
+        <Item>to read and answer feedback you send;</Item>
         <Item>to protect accounts and the service from misuse;</Item>
         <Item>to fix problems and improve the service.</Item>
       </List>
@@ -143,7 +153,7 @@ export default function PrivacyPage() {
       <List>
         <Item>Vercel, which hosts the website (United States);</Item>
         <Item>MongoDB Atlas, which stores the database (United States);</Item>
-        <Item>Brevo, which sends our emails (European Union);</Item>
+        <Item>Brevo, which sends our emails, including feedback you send (European Union);</Item>
         <Item>
           Ably, which delivers live updates to open boards (United Kingdom, with servers around the
           world);
@@ -161,13 +171,13 @@ export default function PrivacyPage() {
 
       <LegalHeading>How long we keep it</LegalHeading>
       <P>
-        We keep your account and content while your account exists. Archived items stay until you
-        restore or delete them (a weekly board&apos;s past weeks are archived 30 days after their
-        week ends, not deleted); deleting a card, list, board, project or workspace removes it and
-        its comments and history permanently. To delete your account and everything in it, write to{" "}
-        {mail} from your account&apos;s email address; we&apos;ll do it within 30 days. Workspaces
-        you own are deleted with your account, including other members&apos; content in them, so
-        transfer ownership first if others should keep them.
+        We keep your account, your content and the feedback you send while your account exists.
+        Archived items stay until you restore or delete them (a weekly board&apos;s past weeks are
+        archived 30 days after their week ends, not deleted); deleting a card, list, board, project
+        or workspace removes it and its comments and history permanently. To delete your account and
+        everything in it, write to {mail} from your account&apos;s email address; we&apos;ll do it
+        within 30 days. Workspaces you own are deleted with your account, including other
+        members&apos; content in them, so transfer ownership first if others should keep them.
       </P>
 
       <LegalHeading>Your rights</LegalHeading>
