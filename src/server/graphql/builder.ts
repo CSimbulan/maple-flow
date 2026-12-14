@@ -3,6 +3,7 @@ import {
   ACTIVITY_KINDS,
   type ActivityDoc,
   type BoardDoc,
+  type BoardTemplateDoc,
   type CardDoc,
   type CommentDoc,
   type ListDoc,
@@ -12,6 +13,7 @@ import {
   type UserDoc,
   type WeeklyDoc,
 } from "../db/models";
+import type { TemplateList, TemplateTag } from "../../lib/board-templates";
 import { CARD_SORTS } from "../../lib/card-sort";
 import { PRIORITIES, type Priority } from "../../lib/priority";
 import { START_PAGES } from "../../lib/start-page";
@@ -49,6 +51,9 @@ export function createBuilder() {
     ListRef: builder.objectRef<ListDoc>("List"),
     CardRef: builder.objectRef<CardDoc>("Card"),
     TagRef: builder.objectRef<TagDoc>("Tag"),
+    BoardTemplateRef: builder.objectRef<BoardTemplateDoc>("BoardTemplate"),
+    TemplateListRef: builder.objectRef<TemplateList>("TemplateList"),
+    TemplateTagRef: builder.objectRef<TemplateTag>("TemplateTag"),
     WeeklyRefreshRef: builder.objectRef<WeeklyDoc>("WeeklyRefresh"),
     PriorityEnum: builder.enumType("Priority", {
       description: "How urgent a card is, from HIGHEST to LOWEST.",

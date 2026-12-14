@@ -1,4 +1,10 @@
 import { Types } from "mongoose";
+import {
+  DEFAULT_PROJECT_NAME,
+  DEFAULT_WORKSPACE_TEMPLATE,
+  boardTemplate,
+  workspaceTemplate,
+} from "../../lib/board-templates";
 import { DEFAULT_START_PAGE, HOME_PATH } from "../../lib/start-page";
 import {
   BoardModel,
@@ -10,16 +16,22 @@ import {
   type ProjectDoc,
   type UserDoc,
 } from "./models";
+import { createBoardFrom } from "./templates";
 
-export const DEFAULT_PROJECT_NAME = "General";
 /** Name of the workspace every user gets automatically. They can rename it in its settings. */
 export const PERSONAL_WORKSPACE_NAME = "Personal";
 
-/** A new organization owned by `ownerId`, with one empty project to start in. */
+/**
+ * A new organization owned by `ownerId`, with the projects and boards of a built-in workspace
+ * template (by default Blank: one empty project). Returns its first project too.
+ */
 export async function createOrganization(
   name: string,
   ownerId: Types.ObjectId | string,
+  templateKey: string = DEFAULT_WORKSPACE_TEMPLATE,
 ): Promise<{ org: OrganizationDoc; project: ProjectDoc }> {
+  const template = workspaceTemplate(templateKey);
+  if (!template) throw new Error(`Unknown workspace template ${templateKey}`);
   const owner = new Types.ObjectId(ownerId.toString());
   const org = (
     await OrganizationModel.create({
@@ -29,10 +41,15 @@ export async function createOrganization(
       memberSince: [{ userId: owner, joinedAt: new Date() }],
     })
   ).toObject();
-  const project = (
-    await ProjectModel.create({ orgId: org._id, name: DEFAULT_PROJECT_NAME })
-  ).toObject();
-  return { org: org as OrganizationDoc, project: project as ProjectDoc };
+  const projects: ProjectDoc[] = [];
+  for (const p of template.projects) {
+    const project = (await ProjectModel.create({ orgId: org._id, name: p.name })).toObject();
+    projects.push(project as ProjectDoc);
+    for (const b of p.boards) {
+      await createBoardFrom(project._id, owner, b.title, boardTemplate(b.template)!);
+    }
+  }
+  return { org: org as OrganizationDoc, project: projects[0] };
 }
 
 /**

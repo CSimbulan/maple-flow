@@ -1,5 +1,6 @@
 import type { McpServer, StandardSchemaWithJSON, ToolCallback } from "@modelcontextprotocol/server";
 import { z } from "zod";
+import { BOARD_TEMPLATES } from "../../lib/board-templates";
 import { matchesSearch } from "../../lib/card-search";
 import { PRIORITIES, type Priority } from "../../lib/priority";
 import { TAG_COLORS } from "../../lib/tags";
@@ -319,11 +320,38 @@ const PROJECTS = /* GraphQL */ `
   }
 `;
 const PROJECT = `query McpProject($id: ID!) { project(id: $id) { id name } }`;
+const PROJECT_TEMPLATES = /* GraphQL */ `
+  query McpProjectTemplates($id: ID!) {
+    project(id: $id) {
+      boardTemplates {
+        id
+        name
+      }
+    }
+  }
+`;
 const CREATE_BOARD = /* GraphQL */ `
-  mutation McpCreateBoard($projectId: ID!, $title: String!, $background: String) {
-    createBoard(projectId: $projectId, title: $title, background: $background) {
+  mutation McpCreateBoard(
+    $projectId: ID!
+    $title: String!
+    $background: String
+    $builtInTemplate: String
+    $savedTemplateId: ID
+    $copyFromBoardId: ID
+  ) {
+    createBoard(
+      projectId: $projectId
+      title: $title
+      background: $background
+      builtInTemplate: $builtInTemplate
+      savedTemplateId: $savedTemplateId
+      copyFromBoardId: $copyFromBoardId
+    ) {
       id
       title
+      lists {
+        title
+      }
     }
   }
 `;
@@ -1134,20 +1162,35 @@ export function registerTools(server: McpServer, run: RunGraphQL, caller: TokenC
     {
       title: "Create Board",
       description:
-        "Create a board in a project, with To Do, Doing and Done lists. Not available to a " +
-        "token for one board.",
+        "Create a board in a project. Its lists and tags come from a template (by default " +
+        "Software: To do, Doing and Done with software tags) or are copied from another board " +
+        "(never its cards). Not available to a token for one board.",
       input: z.object({
         project: z
           .string()
           .optional()
           .describe("Project id or name. Optional for a token limited to one project."),
         title: z.string().min(1),
-        background: color.describe("Background hex color."),
+        background: color.describe("Background hex color. Default: the template's."),
+        template: z
+          .string()
+          .optional()
+          .describe(
+            `A built-in template (${BOARD_TEMPLATES.map((t) => t.name).join(", ")}) or the ` +
+              "name of a template saved in the project's workspace.",
+          ),
+        copyFrom: z
+          .string()
+          .optional()
+          .describe("Board id or title whose lists and tags to copy, instead of a template."),
       }),
     },
     async (args) => {
       if (caller.access.kind === "board") {
         throw new ToolError("This token only reaches one board, so it can't create boards.");
+      }
+      if (args.template && args.copyFrom) {
+        throw new ToolError("Give a template or a board to copy, not both.");
       }
       let projectId: string;
       if (caller.access.kind === "project") {
@@ -1178,11 +1221,32 @@ export function registerTools(server: McpServer, run: RunGraphQL, caller: TokenC
           projectId = pick(projects, args.project, (p) => p.name, "project").id;
         }
       }
-      const { createBoard } = await run<{ createBoard: { id: string; title: string } }>(
+      let source: { builtInTemplate?: string; savedTemplateId?: string; copyFromBoardId?: string } =
+        {};
+      if (args.template) {
+        const { project } = await run<{
+          project: { boardTemplates: { id: string; name: string }[] } | null;
+        }>(PROJECT_TEMPLATES, { id: projectId });
+        const choices = [
+          ...BOARD_TEMPLATES.map((t) => ({ id: t.key, name: t.name, builtIn: true })),
+          ...(project?.boardTemplates ?? []).map((t) => ({ ...t, builtIn: false })),
+        ];
+        const chosen = pick(choices, args.template, (t) => t.name, "template");
+        source = chosen.builtIn ? { builtInTemplate: chosen.id } : { savedTemplateId: chosen.id };
+      } else if (args.copyFrom) {
+        source = { copyFromBoardId: await resolveBoardId(run, caller, args.copyFrom) };
+      }
+      const { createBoard } = await run<{
+        createBoard: { id: string; title: string; lists: { title: string }[] };
+      }>(
         CREATE_BOARD,
-        compact({ projectId, title: args.title, background: args.background }),
+        compact({ projectId, title: args.title, background: args.background, ...source }),
       );
-      return { created: createBoard.id, title: createBoard.title };
+      return {
+        created: createBoard.id,
+        title: createBoard.title,
+        lists: createBoard.lists.map((l) => l.title),
+      };
     },
   );
 

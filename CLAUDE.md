@@ -303,6 +303,26 @@ replaced by tags and are no longer read.
   `Project.boards` also leaves out past weeks (`pastWeekBoards`); `boardCount` counts everything
   (used by delete confirmations).
 
+### Templates (`src/lib/board-templates.ts`, `graphql/templates.ts`, `db/templates.ts`)
+
+- A template is a `BoardSetup`: background, lists (title, color, Done mark) and tags, never
+  cards. Built-in board templates (`BOARD_TEMPLATES`, at most five lists each so they take
+  `LIST_COLORS` in order; the first, Software, is the old default) and workspace templates
+  (`WORKSPACE_TEMPLATES`: projects with boards named by board template; Blank is one "General"
+  project) live in code and are shared by both sides.
+- `createBoard` takes one of `builtInTemplate` (key), `savedTemplateId` or `copyFromBoardId`
+  (any board the viewer can open; its unarchived lists and tags) via `chosenSetup`; none means
+  Software. `background` overrides the template's. `createBoardFrom` makes the board and lists;
+  `createOrganization(name, owner, template)` builds a workspace template's projects and boards.
+- Saved templates (`BoardTemplateModel`, per workspace, up to 50): Make Template in the board
+  menu (`saveBoardTemplate`, workspace members only, so `Board.viewerInWorkspace` hides it from
+  guests) snapshots `setupOf(board)`. `Workspace.boardTemplates` / `Project.boardTemplates` list
+  them for members only; whoever saved one or the workspace owner can rename or delete it
+  (workspace settings → Board Templates). Deleting a workspace deletes its templates. Saving,
+  renaming and deleting are app-only for tokens; using one in `createBoard` isn't.
+- Create Board (`CreateBoardDialog`) picks built-in, workspace templates or Copy Existing Board
+  and previews the result (`TemplatePreview`); Create Workspace picks a workspace template.
+
 ### Client data and rendering
 
 - Apollo lives in `AppFrame` with **one client per signed-in user** (`getApolloClient(userId)`).

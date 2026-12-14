@@ -6,6 +6,7 @@ import { connectDb } from "../src/server/db/connect";
 import {
   ActivityModel,
   BoardModel,
+  BoardTemplateModel,
   CardModel,
   CommentModel,
   ListModel,
@@ -2745,5 +2746,239 @@ describe("moving cards to another board", () => {
     );
     expect(targets).toEqual(expect.arrayContaining([from.id, to.id]));
     expect(targets).not.toContain(bobs.id);
+  });
+});
+
+describe("templates", () => {
+  const SETUP = `query ($id: ID!) {
+    board(id: $id) {
+      background
+      lists { title color done cards { id } }
+      tags { name color }
+    }
+  }`;
+  const CREATE = `mutation (
+    $p: ID!, $t: String!, $bg: String, $built: String, $saved: ID, $copy: ID
+  ) {
+    createBoard(
+      projectId: $p, title: $t, background: $bg,
+      builtInTemplate: $built, savedTemplateId: $saved, copyFromBoardId: $copy
+    ) { id }
+  }`;
+  const SAVE = `mutation ($b: ID!, $n: String!) {
+    saveBoardTemplate(boardId: $b, name: $n) {
+      id name background lists { title color done } tags { name color }
+      createdBy { id } viewerCanManage
+    }
+  }`;
+  const TEMPLATES = `query ($o: ID!) { workspace(id: $o) { boardTemplates { id name viewerCanManage } } }`;
+  const RENAME = `mutation ($id: ID!, $n: String!) { renameBoardTemplate(id: $id, name: $n) { name } }`;
+  const DELETE = `mutation ($id: ID!) { deleteBoardTemplate(id: $id) { boardTemplates { id } } }`;
+  const ADD_MEMBER = `mutation ($o: ID!, $e: String!) {
+    addWorkspaceMember(workspaceId: $o, email: $e) { id }
+  }`;
+
+  async function create(vars: Record<string, unknown>, userId = ann) {
+    const p = vars.p ?? (await projectOf(userId));
+    return (await run(userId, CREATE, { t: "New", ...vars, p })).createBoard.id as string;
+  }
+  const setupOf = async (id: string, userId = ann) => (await run(userId, SETUP, { id })).board;
+
+  it("starts a board from a built-in template, Software by default", async () => {
+    const software = await setupOf(await create({}));
+    expect(software.background).toBe("#c62828");
+    expect(software.lists.map((l: { title: string }) => l.title)).toEqual([
+      "To do",
+      "Doing",
+      "Done",
+    ]);
+    expect(software.tags).toEqual(DEFAULT_TAGS);
+
+    const bugs = await setupOf(await create({ built: "bug-tracker" }));
+    expect(bugs).toEqual({
+      background: "#37474f",
+      lists: [
+        { title: "Reported", color: "#B3E5FC", done: false, cards: [] },
+        { title: "Confirmed", color: "#C8E6C9", done: false, cards: [] },
+        { title: "Fixing", color: "#FFECB3", done: false, cards: [] },
+        { title: "Testing", color: "#F8BBD0", done: false, cards: [] },
+        { title: "Fixed", color: "#D1C4E9", done: true, cards: [] },
+      ],
+      tags: [
+        { name: "Critical", color: "#c62828" },
+        { name: "Major", color: "#ff9800" },
+        { name: "Minor", color: "#ffeb3b" },
+        { name: "Regression", color: "#9c27b0" },
+        { name: "Needs Info", color: "#9e9e9e" },
+      ],
+    });
+    // A chosen background wins over the template's; Basic has no tags, and keeps none.
+    const basic = await setupOf(await create({ built: "basic", bg: "#ffcdd2" }));
+    expect(basic.background).toBe("#ffcdd2");
+    expect(basic.tags).toEqual([]);
+  });
+
+  it("refuses unknown templates and more than one source", async () => {
+    expect(await errorCode(create({ built: "nope" }))).toBe("BAD_USER_INPUT");
+    const board = await newBoard();
+    expect(await errorCode(create({ built: "basic", copy: board.id }))).toBe("BAD_USER_INPUT");
+    expect(await errorCode(create({ saved: "64b000000000000000000000" }))).toBe("NOT_FOUND");
+  });
+
+  it("copies another board's open lists and tags, not its cards", async () => {
+    const source = await newBoard();
+    await addCards(ann, source.lists[0].id, ["Keep me here"]);
+    await run(ann, `mutation ($l: ID!) { updateListColor(id: $l, color: "#123456") { id } }`, {
+      l: source.lists[1].id,
+    });
+    await run(ann, `mutation ($b: ID!) { createList(boardId: $b, title: "Gone") { id } }`, {
+      b: source.id,
+    });
+    const gone = (await run(ann, BOARD, { id: source.id })).board.lists[3].id;
+    await run(ann, `mutation ($l: ID!) { archiveList(id: $l) { id } }`, { l: gone });
+    await run(
+      ann,
+      `mutation ($b: ID!) { createTag(boardId: $b, name: "Extra", color: "#000000") { id } }`,
+      {
+        b: source.id,
+      },
+    );
+
+    const copy = await setupOf(await create({ copy: source.id }));
+    expect(copy.lists).toEqual([
+      { title: "To do", color: "#B3E5FC", done: false, cards: [] },
+      { title: "Doing", color: "#123456", done: false, cards: [] },
+      { title: "Done", color: "#FFECB3", done: true, cards: [] },
+    ]);
+    expect(copy.tags).toEqual([...DEFAULT_TAGS, { name: "Extra", color: "#000000" }]);
+
+    // Only boards the caller can open.
+    expect(await errorCode(create({ copy: source.id }, bob))).toBe("NOT_FOUND");
+  });
+
+  it("saves a board as a template for its workspace, as it was then", async () => {
+    const orgId = await orgOf();
+    const source = await newBoard();
+    const { saveBoardTemplate: saved } = await run(ann, SAVE, { b: source.id, n: " Launch Plan " });
+    expect(saved).toMatchObject({
+      name: "Launch Plan",
+      background: "#c62828",
+      lists: [
+        { title: "To do", done: false },
+        { title: "Doing", done: false },
+        { title: "Done", done: true },
+      ],
+      tags: DEFAULT_TAGS,
+      createdBy: { id: ann },
+      viewerCanManage: true,
+    });
+    // Later changes to the board don't reach the template.
+    await run(ann, `mutation ($l: ID!) { renameList(id: $l, title: "Later") { id } }`, {
+      l: source.lists[0].id,
+    });
+
+    const made = await setupOf(await create({ saved: saved.id }));
+    expect(made.lists.map((l: { title: string }) => l.title)).toEqual(["To do", "Doing", "Done"]);
+    expect(made.tags).toEqual(DEFAULT_TAGS);
+
+    expect((await run(ann, TEMPLATES, { o: orgId })).workspace.boardTemplates).toEqual([
+      { id: saved.id, name: "Launch Plan", viewerCanManage: true },
+    ]);
+    const p = await projectOf();
+    const projectTemplates = `query ($p: ID!) { project(id: $p) { boardTemplates { id } } }`;
+    expect((await run(ann, projectTemplates, { p })).project.boardTemplates).toEqual([
+      { id: saved.id },
+    ]);
+
+    // Other workspaces can't see or use it.
+    expect((await run(bob, TEMPLATES, { o: orgId })).workspace).toBeNull();
+    expect(await errorCode(create({ saved: saved.id }, bob))).toBe("NOT_FOUND");
+    expect(await errorCode(run(bob, RENAME, { id: saved.id, n: "Mine" }))).toBe("NOT_FOUND");
+  });
+
+  it("lets members save templates, but not guests", async () => {
+    const orgId = await orgOf();
+    const board = await newBoard();
+    const IN_WORKSPACE = `query ($b: ID!) { board(id: $b) { viewerInWorkspace } }`;
+    expect((await run(ann, IN_WORKSPACE, { b: board.id })).board.viewerInWorkspace).toBe(true);
+
+    await run(
+      ann,
+      `mutation ($b: ID!) { addBoardMember(boardId: $b, email: "bob@example.com") { id } }`,
+      {
+        b: board.id,
+      },
+    );
+    expect((await run(bob, IN_WORKSPACE, { b: board.id })).board.viewerInWorkspace).toBe(false);
+    expect(await errorCode(run(bob, SAVE, { b: board.id, n: "Guest's" }))).toBe("FORBIDDEN");
+
+    await run(ann, ADD_MEMBER, { o: orgId, e: "bob@example.com" });
+    expect((await run(bob, IN_WORKSPACE, { b: board.id })).board.viewerInWorkspace).toBe(true);
+    const bobs = (await run(bob, SAVE, { b: board.id, n: "Bob's" })).saveBoardTemplate;
+    const anns = (await run(ann, SAVE, { b: board.id, n: "Ann's" })).saveBoardTemplate;
+
+    // Whoever saved it or the workspace owner can rename and delete it; other members can't.
+    expect((await run(bob, TEMPLATES, { o: orgId })).workspace.boardTemplates).toEqual([
+      { id: anns.id, name: "Ann's", viewerCanManage: false },
+      { id: bobs.id, name: "Bob's", viewerCanManage: true },
+    ]);
+    expect(await errorCode(run(bob, RENAME, { id: anns.id, n: "Taken" }))).toBe("FORBIDDEN");
+    expect(await errorCode(run(bob, DELETE, { id: anns.id }))).toBe("FORBIDDEN");
+    expect((await run(bob, RENAME, { id: bobs.id, n: "Bob's Plan" })).renameBoardTemplate).toEqual({
+      name: "Bob's Plan",
+    });
+    expect(await errorCode(run(bob, RENAME, { id: bobs.id, n: "  " }))).toBe("BAD_USER_INPUT");
+    expect((await run(ann, DELETE, { id: bobs.id })).deleteBoardTemplate.boardTemplates).toEqual([
+      { id: anns.id },
+    ]);
+  });
+
+  it("caps saved templates per workspace and deletes them with the workspace", async () => {
+    const orgId = await orgOf();
+    const board = await newBoard();
+    await BoardTemplateModel.insertMany(
+      Array.from({ length: 50 }, (_, i) => ({
+        orgId,
+        name: `T${i}`,
+        createdById: ann,
+        background: "#c62828",
+      })),
+    );
+    expect(await errorCode(run(ann, SAVE, { b: board.id, n: "One more" }))).toBe("BAD_USER_INPUT");
+
+    await run(ann, `mutation ($id: ID!) { deleteWorkspace(id: $id) }`, { id: orgId });
+    expect(await BoardTemplateModel.countDocuments({ orgId })).toBe(0);
+  });
+
+  it("creates a workspace from a template, blank by default", async () => {
+    const WORKSPACE = `mutation ($n: String!, $t: String) {
+      createWorkspace(name: $n, template: $t) {
+        projects { name boards { title background lists { title } tags { name } } }
+      }
+    }`;
+    const blank = (await run(ann, WORKSPACE, { n: "Empty" })).createWorkspace;
+    expect(blank.projects).toEqual([{ name: "General", boards: [] }]);
+
+    const team = (await run(ann, WORKSPACE, { n: "Team", t: "software-team" })).createWorkspace;
+    expect(
+      team.projects.map((p: { name: string; boards: { title: string }[] }) => ({
+        name: p.name,
+        boards: p.boards.map((b) => b.title).sort(),
+      })),
+    ).toEqual([
+      { name: "Product", boards: ["Roadmap", "Sprint"] },
+      { name: "Support", boards: ["Bugs"] },
+    ]);
+    const bugs = team.projects[1].boards[0];
+    expect(bugs.background).toBe("#37474f");
+    expect(bugs.lists.map((l: { title: string }) => l.title)).toEqual([
+      "Reported",
+      "Confirmed",
+      "Fixing",
+      "Testing",
+      "Fixed",
+    ]);
+
+    expect(await errorCode(run(ann, WORKSPACE, { n: "Odd", t: "nope" }))).toBe("BAD_USER_INPUT");
   });
 });

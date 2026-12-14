@@ -130,6 +130,11 @@ src/
   functions can't hold WebSockets open, so a hosted service carries them. Without `ABLY_API_KEY`,
   development and the tests use a built-in stand-in (Server-Sent Events from the dev server). A
   board's Show Viewers setting (board menu, off by default) also shows who else is on the board.
+- **Templates.** New boards start from a built-in template (Software, Bug Tracker, Content
+  Calendar and others, in `src/lib/board-templates.ts`), from a template saved in the workspace
+  (Make Template in the board menu), or as a copy of another board's lists and tags. New
+  workspaces can start from a workspace template with its own projects and boards. Templates never
+  carry cards.
 
 ## Not yet built
 

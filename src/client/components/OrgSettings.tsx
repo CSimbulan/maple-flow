@@ -18,7 +18,7 @@ import TextField from "@mui/material/TextField";
 import Tooltip from "@mui/material/Tooltip";
 import Typography from "@mui/material/Typography";
 import { useRouter } from "next/navigation";
-import { useState, type FormEvent, type ReactNode } from "react";
+import { useId, useState, type FormEvent, type ReactNode } from "react";
 import { forgetBoardAudiences } from "../board-cache";
 import { errorMessage, useNotify } from "../notify";
 import {
@@ -39,12 +39,20 @@ import { PageLoading } from "./PageLoading";
 import { FavoriteButton } from "./FavoriteButton";
 import { useToggleWorkspaceFavorite } from "../favorites";
 import { MemberBadges } from "./MemberBadges";
+import { SavedTemplates } from "./SavedTemplates";
 import { formatDate } from "@/lib/format-date";
 
+/** A titled box on the page, which assistive tech lists as a region named by its title. */
 function Section({ title, children }: { title: string; children: ReactNode }) {
+  const headingId = useId();
   return (
-    <Paper variant="outlined" sx={{ p: { xs: 2, sm: 3 }, mb: 3 }}>
-      <Typography variant="h6" component="h2" sx={{ mb: 2 }}>
+    <Paper
+      component="section"
+      aria-labelledby={headingId}
+      variant="outlined"
+      sx={{ p: { xs: 2, sm: 3 }, mb: 3 }}
+    >
+      <Typography id={headingId} variant="h6" component="h2" sx={{ mb: 2 }}>
         {title}
       </Typography>
       {children}
@@ -52,7 +60,7 @@ function Section({ title, children }: { title: string; children: ReactNode }) {
   );
 }
 
-/** /w/[orgId]/settings: name, members, leaving and deleting. */
+/** /w/[orgId]/settings: name, members, saved board templates, leaving and deleting. */
 export function OrgSettings({ orgId }: { orgId: string }) {
   const router = useRouter();
   const notify = useNotify();
@@ -225,6 +233,10 @@ export function OrgSettings({ orgId }: { orgId: string }) {
             );
           })}
         </List>
+      </Section>
+
+      <Section title="Board Templates">
+        <SavedTemplates orgId={org.id} />
       </Section>
 
       {org.viewerIsOwner && (

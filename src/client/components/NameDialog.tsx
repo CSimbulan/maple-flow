@@ -15,6 +15,7 @@ export function NameDialog({
   title,
   label,
   help,
+  initialValue = "",
   submitLabel = "Create",
   onSubmit,
   onClose,
@@ -22,11 +23,13 @@ export function NameDialog({
   title: string;
   label: string;
   help?: string;
+  /** The name to start with, e.g. the current one when renaming. */
+  initialValue?: string;
   submitLabel?: string;
   onSubmit: (name: string) => Promise<boolean>;
   onClose: () => void;
 }) {
-  const [name, setName] = useState("");
+  const [name, setName] = useState(initialValue);
   const [busy, setBusy] = useState(false);
 
   async function submit(e: FormEvent) {

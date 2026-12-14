@@ -30,9 +30,11 @@ function makeCache() {
           members: { merge: false },
           memberships: { merge: false },
           projects: { merge: false },
+          boardTemplates: { merge: false },
         },
       },
-      Project: { fields: { boards: { merge: false } } },
+      Project: { fields: { boards: { merge: false }, boardTemplates: { merge: false } } },
+      BoardTemplate: { fields: { lists: { merge: false }, tags: { merge: false } } },
       Card: {
         fields: {
           assignees: { merge: false },

@@ -94,6 +94,7 @@ export const BoardDetailQuery = graphql(`
       createdAt
       viewerCanManage
       viewerFavorite
+      viewerInWorkspace
       project {
         id
         name
@@ -123,14 +124,135 @@ export const BoardDetailQuery = graphql(`
 `);
 
 export const CreateBoardMutation = graphql(`
-  mutation CreateBoard($projectId: ID!, $title: String!, $background: String) {
-    createBoard(projectId: $projectId, title: $title, background: $background) {
+  mutation CreateBoard(
+    $projectId: ID!
+    $title: String!
+    $background: String
+    $builtInTemplate: String
+    $savedTemplateId: ID
+    $copyFromBoardId: ID
+  ) {
+    createBoard(
+      projectId: $projectId
+      title: $title
+      background: $background
+      builtInTemplate: $builtInTemplate
+      savedTemplateId: $savedTemplateId
+      copyFromBoardId: $copyFromBoardId
+    ) {
       ...BoardTileFields
       project {
         id
         boards {
           ...BoardTileFields
         }
+      }
+    }
+  }
+`);
+
+/** A template saved in a workspace (built-in ones come from src/lib/board-templates.ts). */
+export const BoardTemplateFields = graphql(`
+  fragment BoardTemplateFields on BoardTemplate {
+    id
+    name
+    background
+    createdAt
+    viewerCanManage
+    createdBy {
+      ...UserFields
+    }
+    lists {
+      title
+      color
+      done
+    }
+    tags {
+      name
+      color
+    }
+  }
+`);
+
+/** What Create Board offers besides the built-in templates: saved ones and boards to copy. */
+export const BoardTemplateChoicesQuery = graphql(`
+  query BoardTemplateChoices($projectId: ID!) {
+    project(id: $projectId) {
+      id
+      boardTemplates {
+        ...BoardTemplateFields
+      }
+    }
+    moveTargets {
+      id
+      title
+      background
+      weekOf
+      project {
+        id
+        name
+        workspace {
+          id
+          name
+        }
+      }
+    }
+  }
+`);
+
+/** A board's lists and tags, to preview copying it in Create Board. */
+export const BoardSetupQuery = graphql(`
+  query BoardSetup($id: ID!) {
+    board(id: $id) {
+      id
+      background
+      lists {
+        id
+        title
+        color
+        done
+      }
+      tags {
+        ...TagFields
+      }
+    }
+  }
+`);
+
+export const WorkspaceTemplatesQuery = graphql(`
+  query WorkspaceTemplates($id: ID!) {
+    workspace(id: $id) {
+      id
+      boardTemplates {
+        ...BoardTemplateFields
+      }
+    }
+  }
+`);
+
+export const SaveBoardTemplateMutation = graphql(`
+  mutation SaveBoardTemplate($boardId: ID!, $name: String!) {
+    saveBoardTemplate(boardId: $boardId, name: $name) {
+      ...BoardTemplateFields
+    }
+  }
+`);
+
+export const RenameBoardTemplateMutation = graphql(`
+  mutation RenameBoardTemplate($id: ID!, $name: String!) {
+    renameBoardTemplate(id: $id, name: $name) {
+      id
+      name
+    }
+  }
+`);
+
+export const DeleteBoardTemplateMutation = graphql(`
+  mutation DeleteBoardTemplate($id: ID!) {
+    deleteBoardTemplate(id: $id) {
+      id
+      boardTemplates {
+        ...BoardTemplateFields
       }
     }
   }
@@ -797,8 +919,8 @@ export const SharedBoardsQuery = graphql(`
 `);
 
 export const CreateWorkspaceMutation = graphql(`
-  mutation CreateWorkspace($name: String!) {
-    createWorkspace(name: $name) {
+  mutation CreateWorkspace($name: String!, $template: String) {
+    createWorkspace(name: $name, template: $template) {
       ...WorkspaceSummaryFields
       projects {
         id

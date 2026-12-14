@@ -3,6 +3,7 @@
 import { useMutation } from "@apollo/client/react";
 import ArchiveOutlinedIcon from "@mui/icons-material/ArchiveOutlined";
 import ArrowDropDownIcon from "@mui/icons-material/ArrowDropDown";
+import DashboardCustomizeOutlinedIcon from "@mui/icons-material/DashboardCustomizeOutlined";
 import DateRangeIcon from "@mui/icons-material/DateRange";
 import EventRepeatIcon from "@mui/icons-material/EventRepeat";
 import LocalOfferOutlinedIcon from "@mui/icons-material/LocalOfferOutlined";
@@ -38,7 +39,13 @@ import { formatDate } from "@/lib/format-date";
 import { weekRangeLabel, weekdayLabel } from "@/lib/weekly";
 import { DARK_TEXT, isLightColor } from "@/lib/board-colors";
 import { errorMessage, useNotify } from "../notify";
-import { DeleteBoardMutation, RestoreBoardMutation, UpdateBoardMutation } from "../operations";
+import {
+  DeleteBoardMutation,
+  RestoreBoardMutation,
+  SaveBoardTemplateMutation,
+  UpdateBoardMutation,
+} from "../operations";
+import { NameDialog } from "./NameDialog";
 import { BAR_AVATAR_SIZE } from "./AppFrame";
 import { ArchiveDialog } from "./ArchiveDialog";
 import { FavoriteButton, STARRED_SX } from "./FavoriteButton";
@@ -82,6 +89,8 @@ export const BoardHeader = memo(function BoardHeader({
   const [archivedOpen, setArchivedOpen] = useState(false);
   const [tagsOpen, setTagsOpen] = useState(false);
   const [weeklyOpen, setWeeklyOpen] = useState(false);
+  const [makeTemplateOpen, setMakeTemplateOpen] = useState(false);
+  const [saveTemplate] = useMutation(SaveBoardTemplateMutation);
   const [weeksAnchor, setWeeksAnchor] = useState<HTMLElement | null>(null);
   const [showCardCounts, setShowCardCounts] = useShowCardCounts(board.id);
   const [confirmDelete, setConfirmDelete] = useState(false);
@@ -419,6 +428,20 @@ export const BoardHeader = memo(function BoardHeader({
             </ListItemText>
           </MenuItem>
         )}
+        {/* Templates belong to the workspace, so its guests can't save one. */}
+        {board.viewerInWorkspace && (
+          <MenuItem
+            onClick={() => {
+              setMenuAnchor(null);
+              setMakeTemplateOpen(true);
+            }}
+          >
+            <ListItemIcon>
+              <DashboardCustomizeOutlinedIcon fontSize="small" />
+            </ListItemIcon>
+            Make Template
+          </MenuItem>
+        )}
         {/* Keeps the menu open, so the switch can be flipped back right away. */}
         <MenuItem
           role="menuitemcheckbox"
@@ -506,6 +529,29 @@ export const BoardHeader = memo(function BoardHeader({
       {archivedOpen && <ArchiveDialog board={board} onClose={() => setArchivedOpen(false)} />}
       {tagsOpen && <TagsDialog board={board} onClose={() => setTagsOpen(false)} />}
       {weeklyOpen && <WeeklyRefreshDialog board={board} onClose={() => setWeeklyOpen(false)} />}
+      {makeTemplateOpen && (
+        <NameDialog
+          title="Make Template"
+          label="Template Name"
+          help={
+            `Saves this board's lists and tags (not its cards) so everyone in ` +
+            `${board.project?.workspace.name ?? "the workspace"} can start new boards from it.`
+          }
+          initialValue={board.title}
+          submitLabel="Save"
+          onClose={() => setMakeTemplateOpen(false)}
+          onSubmit={async (name) => {
+            try {
+              await saveTemplate({ variables: { boardId: board.id, name } });
+              notify(`Saved template “${name}”`, "success");
+              return true;
+            } catch (err) {
+              notify(errorMessage(err));
+              return false;
+            }
+          }}
+        />
+      )}
 
       <ConfirmDelete
         open={confirmDelete}

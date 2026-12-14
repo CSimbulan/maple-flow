@@ -5,7 +5,8 @@ import { defaultListColor } from "../../lib/list-colors";
 import { initialPositions, insertIndex, planInsert, positionsAfter } from "../../lib/position";
 import { sortCards, type SortableCard } from "../../lib/card-sort";
 import { PRIORITIES } from "../../lib/priority";
-import { DEFAULT_TAGS, MAX_TAGS, sameTagName } from "../../lib/tags";
+import { MAX_TAGS, sameTagName } from "../../lib/tags";
+import { BOARD_TEMPLATES } from "../../lib/board-templates";
 import { cardFileSchema, newTagsFor, normalizeCards } from "../../lib/card-file";
 import {
   DEFAULT_WEEKDAY,
@@ -35,6 +36,8 @@ import { tagsOf } from "./tags";
 import { defineWorkspaceSchema } from "./workspaces";
 import { cardChanges, creationEntries, logActivity } from "./activity";
 import { defineCommentSchema } from "./comments";
+import { chosenSetup, defineTemplateSchema } from "./templates";
+import { createBoardFrom } from "../db/templates";
 import { deleteCardHistory, moveCardHistory } from "../db/cascade";
 import { catchUpWeeks, refreshBoard, weekIsDue } from "../db/weekly";
 import {
@@ -60,10 +63,6 @@ const tagColor = z.string().regex(/^#[0-9a-fA-F]{6}$/, "Color must be a hex colo
 const MAX_MOVED_CARDS = 500;
 const dueDate = z.union([z.iso.date(), z.iso.datetime({ offset: true })]).nullable();
 const email = z.email().transform((e) => e.toLowerCase());
-
-const DEFAULT_LISTS = ["To do", "Doing", "Done"];
-/** The default list whose cards are finished (see ListDoc.done). */
-const DEFAULT_DONE_LIST = "Done";
 
 /** Card fields besides the title, shared by createCard and updateCard. All optional. */
 const cardDetails = z.object({
@@ -220,6 +219,7 @@ export function buildSchema() {
   defineTypes(parts);
   defineWorkspaceSchema(parts);
   defineCommentSchema(parts);
+  defineTemplateSchema(parts);
 
   // One card of an imported file (see src/lib/card-file.ts).
   const ImportTagInput = builder.inputType("ImportTagInput", {
@@ -268,35 +268,35 @@ export function buildSchema() {
       // ---- Boards ----
       createBoard: t.field({
         type: BoardRef,
+        description:
+          "Create a board in a project. Its lists and tags come from one of builtInTemplate, " +
+          "savedTemplateId or copyFromBoardId (default: the built-in Software template: To do, " +
+          "Doing and Done). `background` overrides the template's.",
         args: {
           projectId: t.arg.id({ required: true }),
           title: t.arg.string({ required: true }),
           background: t.arg.string(),
+          builtInTemplate: t.arg.string({
+            description: `A built-in template's key: ${BOARD_TEMPLATES.map((b) => b.key).join(", ")}.`,
+          }),
+          savedTemplateId: t.arg.id({
+            description: "A template saved in the project's workspace (Project.boardTemplates).",
+          }),
+          copyFromBoardId: t.arg.id({
+            description:
+              "A board the viewer can open, whose background, lists and tags (not cards) to copy.",
+          }),
         },
         resolve: async (_root, args, ctx) => {
           const userId = requireUserId(ctx);
-          const { project } = await requireProject(ctx, args.projectId);
+          const { project, org } = await requireProject(ctx, args.projectId);
           const input = parse(z.object({ title, background: background.nullish() }), args);
-          // Workspace members get access through the workspace; memberIds holds guests only.
-          const board = await BoardModel.create({
-            projectId: project._id,
-            title: input.title,
-            ...(input.background ? { background: input.background } : {}),
-            ownerId: userId,
-            memberIds: [],
-            tags: DEFAULT_TAGS.map((tag) => ({ ...tag })),
+          const setup = await chosenSetup(ctx, org, args);
+          const board = await createBoardFrom(project._id, userId, input.title, {
+            ...setup,
+            background: input.background ?? setup.background,
           });
           ctx.loaders.boardsByProject.clear(project._id.toString());
-          const positions = initialPositions(DEFAULT_LISTS.length);
-          await ListModel.insertMany(
-            DEFAULT_LISTS.map((listTitle, i) => ({
-              boardId: board._id,
-              title: listTitle,
-              position: positions[i],
-              color: defaultListColor(i),
-              ...(listTitle === DEFAULT_DONE_LIST ? { done: true } : {}),
-            })),
-          );
           return reloadBoard(ctx, board._id);
         },
       }),

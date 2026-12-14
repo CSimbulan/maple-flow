@@ -46,9 +46,10 @@ export default function PrivacyPage() {
         <strong>What you create.</strong> Your workspaces, projects, boards, lists and cards, with
         everything you put in them: titles, descriptions, tags, priorities, due dates, assignees,
         comments, favorites and your settings. Each card keeps a history of changes (who changed
-        what, and when), shown in its activity feed. If you turn on a board&apos;s weekly refresh,
-        we store your browser&apos;s time zone with that board, so each week starts at midnight
-        where you are.
+        what, and when), shown in its activity feed. A board template you save keeps the
+        board&apos;s background, list names and colors and tags (not its cards), with who saved it
+        and when. If you turn on a board&apos;s weekly refresh, we store your browser&apos;s time
+        zone with that board, so each week starts at midnight where you are.
       </P>
       <P>
         <strong>Live updates.</strong> While you have a board open, your browser stays connected to
@@ -134,12 +135,12 @@ export default function PrivacyPage() {
 
       <LegalHeading>Who can see your information</LegalHeading>
       <P>
-        <strong>People you work with.</strong> Members of a workspace can see its projects, boards
-        and cards, and the names, email addresses and pictures of the other members. People you
-        invite to a single board (guests) can see that board. Anyone who can open a board can see
-        its cards, comments and activity, including who made each change. If a board&apos;s Show
-        Viewers setting is on (anyone on the board can switch it), they can also see when you have
-        it open.
+        <strong>People you work with.</strong> Members of a workspace can see its projects, boards,
+        cards and saved board templates (with who saved each), and the names, email addresses and
+        pictures of the other members. People you invite to a single board (guests) can see that
+        board. Anyone who can open a board can see its cards, comments and activity, including who
+        made each change. If a board&apos;s Show Viewers setting is on (anyone on the board can
+        switch it), they can also see when you have it open.
       </P>
       <P>
         <strong>Tools you connect.</strong> If you give an API token to a tool such as Claude Code,

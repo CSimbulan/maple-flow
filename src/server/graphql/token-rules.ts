@@ -49,19 +49,25 @@ export const TOKEN_MUTATIONS = new Set([
   "updateTag",
 ]);
 
-/** Mutations no token may call: workspace and project admin, sharing, personal settings. */
+/**
+ * Mutations no token may call: workspace and project admin, sharing, saved board templates
+ * (tokens can use them in createBoard), personal settings.
+ */
 export const APP_ONLY_MUTATIONS = new Set([
   "addBoardMember",
   "addWorkspaceMember",
   "createProject",
   "createWorkspace",
+  "deleteBoardTemplate",
   "deleteProject",
   "deleteWorkspace",
   "moveProject",
   "removeBoardMember",
   "removeWorkspaceMember",
+  "renameBoardTemplate",
   "renameProject",
   "renameWorkspace",
+  "saveBoardTemplate",
   "setBoardFavorite",
   "setStartPage",
   "setWorkspaceFavorite",

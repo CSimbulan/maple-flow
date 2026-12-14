@@ -88,6 +88,11 @@ type Board {
   """Whether the viewer starred this board."""
   viewerFavorite: Boolean!
 
+  """
+  Whether the viewer is a member of the board's workspace (guests aren't). Members can save the board as a template.
+  """
+  viewerInWorkspace: Boolean!
+
   """For a weekly board, the start day of its week (YYYY-MM-DD)."""
   weekOf: String
 
@@ -95,6 +100,26 @@ type Board {
   Set when this board starts a new board every week (only this week's board).
   """
   weekly: WeeklyRefresh
+}
+
+"""
+A board template saved in a workspace: a board's background, lists and tags (no cards).
+"""
+type BoardTemplate {
+  background: String!
+  createdAt: String!
+
+  """Who saved it (null if their account is gone)."""
+  createdBy: User
+  id: ID!
+  lists: [TemplateList!]!
+  name: String!
+  tags: [TemplateTag!]!
+
+  """
+  Whether the viewer can rename or delete it: they saved it or own the workspace.
+  """
+  viewerCanManage: Boolean!
 }
 
 type Card {
@@ -308,7 +333,28 @@ type Mutation {
   addWorkspaceMember(email: String!, workspaceId: ID!): Workspace!
   archiveCard(id: ID!): List!
   archiveList(id: ID!): Board!
-  createBoard(background: String, projectId: ID!, title: String!): Board!
+
+  """
+  Create a board in a project. Its lists and tags come from one of builtInTemplate, savedTemplateId or copyFromBoardId (default: the built-in Software template: To do, Doing and Done). `background` overrides the template's.
+  """
+  createBoard(
+    background: String
+
+    """
+    A built-in template's key: software, basic, project-management, bug-tracker, content-calendar, art-studio, personal-planner, study-planner, event-planning, hiring-pipeline.
+    """
+    builtInTemplate: String
+
+    """
+    A board the viewer can open, whose background, lists and tags (not cards) to copy.
+    """
+    copyFromBoardId: ID
+    projectId: ID!
+
+    """A template saved in the project's workspace (Project.boardTemplates)."""
+    savedTemplateId: ID
+    title: String!
+  ): Board!
 
   """
   Add a card at the bottom of a list. The details are optional and checked like updateCard's.
@@ -324,9 +370,23 @@ type Mutation {
   """Add a tag to the board's list of tags. Names are unique per board."""
   createTag(boardId: ID!, color: String!, name: String!): Board!
 
-  """Create a workspace owned by the viewer, with one project to start in."""
-  createWorkspace(name: String!): Workspace!
+  """
+  Create a workspace owned by the viewer, with the projects and boards of a built-in workspace template (default: blank, one empty project).
+  """
+  createWorkspace(
+    name: String!
+
+    """
+    A built-in workspace template's key: blank, software-team, team, creative-studio, personal.
+    """
+    template: String
+  ): Workspace!
   deleteBoard(id: ID!): ID!
+
+  """
+  Delete a saved template; boards made from it keep their lists and tags. Only whoever saved it or the workspace owner can. Returns its workspace.
+  """
+  deleteBoardTemplate(id: ID!): Workspace!
 
   """Permanently delete a card (active or archived). Can't be undone."""
   deleteCard(id: ID!): DeleteCardPayload!
@@ -381,6 +441,11 @@ type Mutation {
   The owner can remove anyone else; any member can remove themselves (leave). Removed people lose access to the workspace's boards unless they're guests on one.
   """
   removeWorkspaceMember(userId: ID!, workspaceId: ID!): Workspace!
+
+  """
+  Rename a saved template. Only whoever saved it or the workspace owner can.
+  """
+  renameBoardTemplate(id: ID!, name: String!): BoardTemplate!
   renameList(id: ID!, title: String!): List!
   renameProject(id: ID!, name: String!): Project!
   renameWorkspace(id: ID!, name: String!): Workspace!
@@ -399,6 +464,11 @@ type Mutation {
   Un-archive a list, with the cards it had, at the end of the board's lists. Cards archived on their own stay archived.
   """
   restoreList(id: ID!): RestoreListPayload!
+
+  """
+  Save a board's background, lists (titles, colors, Done marks) and tags as a template in its workspace, for every member to use. Cards aren't included. Members of the board's workspace only.
+  """
+  saveBoardTemplate(boardId: ID!, name: String!): BoardTemplate!
 
   """Star (favorite: true) or unstar a board you can open."""
   setBoardFavorite(boardId: ID!, favorite: Boolean!): FavoritePayload!
@@ -484,6 +554,11 @@ type Project {
 
   """Every board in the project, past weeks and archived boards included."""
   boardCount: Int!
+
+  """
+  Board templates saved in the project's workspace, by name, for createBoard's savedTemplateId. Members only.
+  """
+  boardTemplates: [BoardTemplate!]!
 
   """
   The project's boards, most recently updated first, leaving out past weeks of weekly boards and archived boards.
@@ -595,6 +670,22 @@ type Tag {
   name: String!
 }
 
+"""A list a board template starts a board with."""
+type TemplateList {
+  """Header color, a hex string."""
+  color: String!
+
+  """Whether its cards count as finished."""
+  done: Boolean!
+  title: String!
+}
+
+"""A tag a board template starts a board with."""
+type TemplateTag {
+  color: String!
+  name: String!
+}
+
 type User {
   email: String!
 
@@ -629,6 +720,8 @@ type WeeklyRefresh {
 }
 
 type Workspace {
+  """Board templates saved in this workspace, by name. Members only."""
+  boardTemplates: [BoardTemplate!]!
   createdAt: String!
   id: ID!
   members: [User!]!

@@ -2,9 +2,11 @@ import { Types } from "mongoose";
 import { z } from "zod";
 import { deleteProjects } from "../db/cascade";
 import { PRIORITIES, countByPriority } from "../../lib/priority";
+import { WORKSPACE_TEMPLATES } from "../../lib/board-templates";
 import {
   ActivityModel,
   BoardModel,
+  BoardTemplateModel,
   CardModel,
   CommentModel,
   ListModel,
@@ -667,12 +669,29 @@ export function defineWorkspaceSchema({
     // ---- Workspaces ----
     createWorkspace: t.field({
       type: WorkspaceRef,
-      description: "Create a workspace owned by the viewer, with one project to start in.",
-      args: { name: t.arg.string({ required: true }) },
+      description:
+        "Create a workspace owned by the viewer, with the projects and boards of a built-in " +
+        "workspace template (default: blank, one empty project).",
+      args: {
+        name: t.arg.string({ required: true }),
+        template: t.arg.string({
+          description: `A built-in workspace template's key: ${WORKSPACE_TEMPLATES.map((w) => w.key).join(", ")}.`,
+        }),
+      },
       resolve: async (_root, args, ctx) => {
         const userId = requireUserId(ctx);
-        const input = parse(z.object({ name }), args);
-        return (await createOrganization(input.name, userId)).org;
+        const input = parse(
+          z.object({
+            name,
+            template: z
+              .enum(WORKSPACE_TEMPLATES.map((w) => w.key) as [string, ...string[]], {
+                error: "Unknown workspace template",
+              })
+              .nullish(),
+          }),
+          args,
+        );
+        return (await createOrganization(input.name, userId, input.template ?? undefined)).org;
       },
     }),
     renameWorkspace: t.field({
@@ -693,6 +712,7 @@ export function defineWorkspaceSchema({
         const projectIds = await projectIdsOf(org._id);
         await markProjectBoards(ctx, projectIds);
         await deleteProjects(projectIds);
+        await BoardTemplateModel.deleteMany({ orgId: org._id });
         await OrganizationModel.deleteOne({ _id: org._id });
         return id;
       },

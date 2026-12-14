@@ -385,3 +385,53 @@ describe("token rules", () => {
     expect(unclassified).toEqual([]);
   });
 });
+
+describe("templates with tokens", () => {
+  it("lets tokens use templates in createBoard but not save or change them", async () => {
+    const { projectId } = await projectOf();
+    const board = await newBoard(projectId);
+    const outside = await newBoard(await newProject("Elsewhere"), "Outside");
+    const { saveBoardTemplate: saved } = await run(
+      ann,
+      `mutation ($b: ID!) { saveBoardTemplate(boardId: $b, name: "Plan") { id } }`,
+      { b: board.id },
+    );
+    const { caller } = await tokenFor(ann, { kind: "project", projectId });
+
+    const TEMPLATES = `query ($p: ID!) { project(id: $p) { boardTemplates { id } } }`;
+    expect((await run(caller, TEMPLATES, { p: projectId })).project.boardTemplates).toEqual([
+      { id: saved.id },
+    ]);
+    const CREATE = `mutation ($p: ID!, $b: String, $s: ID, $c: ID) {
+      createBoard(projectId: $p, title: "New", builtInTemplate: $b, savedTemplateId: $s, copyFromBoardId: $c) {
+        lists { title }
+      }
+    }`;
+    expect(
+      (await run(caller, CREATE, { p: projectId, b: "basic" })).createBoard.lists,
+    ).toHaveLength(3);
+    expect(
+      (await run(caller, CREATE, { p: projectId, s: saved.id })).createBoard.lists,
+    ).toHaveLength(3);
+    expect(
+      (await run(caller, CREATE, { p: projectId, c: board.id })).createBoard.lists,
+    ).toHaveLength(3);
+    // Copying is limited to the token's scope like everything else.
+    expect(await code(run(caller, CREATE, { p: projectId, c: outside.id }))).toBe("NOT_FOUND");
+
+    expect(
+      await code(
+        run(caller, `mutation ($b: ID!) { saveBoardTemplate(boardId: $b, name: "T") { id } }`, {
+          b: board.id,
+        }),
+      ),
+    ).toBe("FORBIDDEN");
+    expect(
+      await code(
+        run(caller, `mutation ($id: ID!) { deleteBoardTemplate(id: $id) { id } }`, {
+          id: saved.id,
+        }),
+      ),
+    ).toBe("FORBIDDEN");
+  });
+});

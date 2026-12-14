@@ -1,27 +1,15 @@
 "use client";
 
-import { useMutation } from "@apollo/client/react";
 import AddIcon from "@mui/icons-material/Add";
 import Box from "@mui/material/Box";
-import Button from "@mui/material/Button";
 import ButtonBase from "@mui/material/ButtonBase";
-import Dialog from "@mui/material/Dialog";
-import DialogActions from "@mui/material/DialogActions";
-import DialogContent from "@mui/material/DialogContent";
-import DialogTitle from "@mui/material/DialogTitle";
 import Skeleton from "@mui/material/Skeleton";
-import Stack from "@mui/material/Stack";
-import TextField from "@mui/material/TextField";
 import Typography from "@mui/material/Typography";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
-import { blueContainedSx, blueOutlinedSx } from "../buttons";
-import { useState, type FormEvent, type ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import { BRAND } from "@/brand";
-import { DEFAULT_BOARD_COLOR, boardTextColor } from "@/lib/board-colors";
-import { errorMessage, useNotify } from "../notify";
-import { CreateBoardMutation } from "../operations";
-import { BoardColorPicker } from "./BoardColorPicker";
+import { boardTextColor } from "@/lib/board-colors";
+import { CreateBoardDialog } from "./CreateBoardDialog";
 import { FavoriteButton } from "./FavoriteButton";
 import { useToggleBoardFavorite } from "../favorites";
 
@@ -220,59 +208,5 @@ export function BoardTiles({
         <CreateBoardDialog projectId={projectId} onClose={() => setOpen(false)} />
       )}
     </TileGrid>
-  );
-}
-
-function CreateBoardDialog({ projectId, onClose }: { projectId: string; onClose: () => void }) {
-  const router = useRouter();
-  const notify = useNotify();
-  const [title, setTitle] = useState("");
-  const [background, setBackground] = useState<string>(DEFAULT_BOARD_COLOR);
-  // The response includes the project's boards, so the project page updates by itself.
-  const [createBoard, { loading }] = useMutation(CreateBoardMutation);
-
-  async function submit(e: FormEvent) {
-    e.preventDefault();
-    try {
-      const { data } = await createBoard({ variables: { projectId, title, background } });
-      if (data) router.push(`/b/${data.createBoard.id}`);
-    } catch (err) {
-      notify(errorMessage(err));
-    }
-  }
-
-  return (
-    <Dialog open onClose={onClose} fullWidth maxWidth="xs">
-      <form onSubmit={submit}>
-        <DialogTitle>Create Board</DialogTitle>
-        <DialogContent>
-          <Stack spacing={2} sx={{ pt: 1 }}>
-            <Box sx={{ height: 80, borderRadius: 2, bgcolor: background }} />
-            <TextField
-              autoFocus
-              label="Board Title"
-              value={title}
-              onChange={(e) => setTitle(e.target.value)}
-              required
-              fullWidth
-            />
-            <BoardColorPicker value={background} onChange={setBackground} />
-          </Stack>
-        </DialogContent>
-        <DialogActions sx={{ px: 3, pb: 2 }}>
-          <Button variant="outlined" onClick={onClose} sx={blueOutlinedSx}>
-            Cancel
-          </Button>
-          <Button
-            type="submit"
-            variant="contained"
-            sx={blueContainedSx}
-            disabled={!title.trim() || loading}
-          >
-            Create
-          </Button>
-        </DialogActions>
-      </form>
-    </Dialog>
   );
 }

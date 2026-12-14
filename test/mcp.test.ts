@@ -287,6 +287,40 @@ describe("working a board through MCP", () => {
     expect(board.id).toBeTruthy();
   });
 
+  it("creates boards from built-in and saved templates, or by copying a board", async () => {
+    const { board } = await setUp();
+    await run(ann, `mutation ($b: ID!) { createList(boardId: $b, title: "Shipped") { id } }`, {
+      b: board.id,
+    });
+    await run(
+      ann,
+      `mutation ($b: ID!) { saveBoardTemplate(boardId: $b, name: "Release Plan") { id } }`,
+      { b: board.id },
+    );
+    const client = await connect(await token());
+
+    expect(
+      await call(client, "create_board", { title: "Bugs", template: "bug tracker" }),
+    ).toMatchObject({
+      title: "Bugs",
+      lists: ["Reported", "Confirmed", "Fixing", "Testing", "Fixed"],
+    });
+    expect(
+      await call(client, "create_board", { title: "Next Release", template: "release plan" }),
+    ).toMatchObject({ lists: ["To do", "Doing", "Done", "Shipped"] });
+    expect(await call(client, "create_board", { title: "Copy", copyFrom: "Launch" })).toMatchObject(
+      { lists: ["To do", "Doing", "Done", "Shipped"] },
+    );
+
+    expect(await call(client, "create_board", { title: "X", template: "nope" })).toMatchObject({
+      error: true,
+      text: expect.stringContaining("Bug Tracker"),
+    });
+    expect(
+      await call(client, "create_board", { title: "X", template: "Basic", copyFrom: "Launch" }),
+    ).toMatchObject({ error: true });
+  });
+
   it("refuses workspace administration", async () => {
     await setUp();
     const client = await connect(await token());

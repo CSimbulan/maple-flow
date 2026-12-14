@@ -254,6 +254,22 @@ export interface TagDoc {
   color: string;
 }
 
+/**
+ * A board template saved in a workspace (Make Template on a board): the board's background,
+ * lists and tags when it was saved, without cards. Every member can create boards from it.
+ * Built-in templates aren't stored (src/lib/board-templates.ts).
+ */
+export interface BoardTemplateDoc extends Timestamps {
+  _id: Types.ObjectId;
+  orgId: Types.ObjectId;
+  name: string;
+  /** Who saved it. They (and the workspace owner) can rename or delete it. */
+  createdById: Types.ObjectId;
+  background: string;
+  lists: { title: string; color: string; done: boolean }[];
+  tags: { name: string; color: string }[];
+}
+
 export interface ListDoc extends Timestamps {
   _id: Types.ObjectId;
   boardId: Types.ObjectId;
@@ -498,6 +514,38 @@ const boardSchema = new Schema<BoardDoc>(
 boardSchema.index({ "weekly.nextRefreshAt": 1 }, { sparse: true });
 boardSchema.index({ autoArchiveAt: 1 }, { sparse: true });
 
+const boardTemplateSchema = new Schema<BoardTemplateDoc>(
+  {
+    orgId: { type: ObjectId, ref: "Organization", required: true, index: true },
+    name: { type: String, required: true, trim: true },
+    createdById: { type: ObjectId, ref: "User", required: true },
+    background: { type: String, required: true },
+    lists: {
+      type: [
+        new Schema(
+          {
+            title: { type: String, required: true },
+            color: { type: String, required: true },
+            done: { type: Boolean, default: false },
+          },
+          { _id: false },
+        ),
+      ],
+      default: [],
+    },
+    tags: {
+      type: [
+        new Schema(
+          { name: { type: String, required: true }, color: { type: String, required: true } },
+          { _id: false },
+        ),
+      ],
+      default: [],
+    },
+  },
+  { timestamps: true },
+);
+
 const listSchema = new Schema<ListDoc>(
   {
     boardId: { type: ObjectId, ref: "Board", required: true },
@@ -597,6 +645,7 @@ export const ApiTokenModel = model("ApiToken", apiTokenSchema);
 export const OrganizationModel = model("Organization", organizationSchema);
 export const ProjectModel = model("Project", projectSchema);
 export const BoardModel = model("Board", boardSchema);
+export const BoardTemplateModel = model("BoardTemplate", boardTemplateSchema);
 export const ListModel = model("List", listSchema);
 export const CardModel = model("Card", cardSchema);
 export const CommentModel = model("Comment", commentSchema);

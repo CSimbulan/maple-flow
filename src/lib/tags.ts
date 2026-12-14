@@ -38,7 +38,10 @@ export function nextTagColor(usedColors: readonly string[]): string {
   return best;
 }
 
-/** Tags every new board starts with, for software projects. Board templates will bring their own. */
+/**
+ * Tags for software projects: the Software board template's, and what boards from before tags
+ * existed get (tagsOf). Other templates bring their own (src/lib/board-templates.ts).
+ */
 export const DEFAULT_TAGS: readonly { name: string; color: string }[] = [
   { name: "New Feature", color: "#2e7d32" },
   { name: "Bug", color: "#c62828" },

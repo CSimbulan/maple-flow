@@ -18,7 +18,7 @@ import Stack from "@mui/material/Stack";
 import TextField from "@mui/material/TextField";
 import { useMemo, useState, type FormEvent } from "react";
 import { sameTagName } from "@/lib/tags";
-import { weekRangeLabel } from "@/lib/weekly";
+import { boardGroups } from "../board-groups";
 import { blueContainedSx, blueOutlinedSx } from "../buttons";
 import { errorMessage, useNotify } from "../notify";
 import { MoveCardsToBoardMutation, MoveTargetBoardQuery, MoveTargetsQuery } from "../operations";
@@ -69,23 +69,10 @@ export function MoveCardsDialog({
   const [moveCards, { loading: moving }] = useMutation(MoveCardsToBoardMutation);
 
   // Other boards, grouped by workspace and project, each sorted by name.
-  const groups = useMemo(() => {
-    const byGroup = new Map<string, { label: string; boards: { id: string; label: string }[] }>();
-    for (const b of targetsData?.moveTargets ?? []) {
-      if (b.id === fromBoardId) continue;
-      const label = b.project ? `${b.project.workspace.name} › ${b.project.name}` : "Other Boards";
-      const group = byGroup.get(label) ?? { label, boards: [] };
-      group.boards.push({
-        id: b.id,
-        label: b.weekOf ? `${b.title} (${weekRangeLabel(b.weekOf)})` : b.title,
-      });
-      byGroup.set(label, group);
-    }
-    const byLabel = (a: { label: string }, b: { label: string }) => a.label.localeCompare(b.label);
-    return [...byGroup.values()]
-      .map((g) => ({ ...g, boards: g.boards.sort(byLabel) }))
-      .sort(byLabel);
-  }, [targetsData, fromBoardId]);
+  const groups = useMemo(
+    () => boardGroups(targetsData?.moveTargets ?? [], fromBoardId),
+    [targetsData, fromBoardId],
+  );
 
   const target = boardData?.board?.id === boardId ? boardData.board : undefined;
   const pickBoard = (id: string) => {
