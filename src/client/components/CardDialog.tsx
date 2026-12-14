@@ -2,6 +2,7 @@
 
 import { useMutation } from "@apollo/client/react";
 import ArchiveIcon from "@mui/icons-material/Archive";
+import DriveFileMoveOutlinedIcon from "@mui/icons-material/DriveFileMoveOutlined";
 import DeleteOutlineIcon from "@mui/icons-material/DeleteOutlined";
 import Autocomplete from "@mui/material/Autocomplete";
 import Box from "@mui/material/Box";
@@ -13,6 +14,7 @@ import DialogContent from "@mui/material/DialogContent";
 import DialogTitle from "@mui/material/DialogTitle";
 import Stack from "@mui/material/Stack";
 import TextField from "@mui/material/TextField";
+import Tooltip from "@mui/material/Tooltip";
 import Typography from "@mui/material/Typography";
 import { useState, type FormEvent } from "react";
 import { PRIORITIES, PRIORITY_LABELS, type Priority } from "@/lib/priority";
@@ -25,6 +27,7 @@ import { useIsPhone } from "../useIsPhone";
 import { CardFeed } from "./CardFeed";
 import { UserAvatar } from "./UserAvatar";
 import { ConfirmDelete } from "./ConfirmDelete";
+import { MoveCardsDialog } from "./MoveCardsDialog";
 import { PriorityIcon } from "./PriorityIcon";
 import { TagToggle } from "./TagChip";
 
@@ -40,9 +43,12 @@ export function CardDialog({
   newInList,
   members,
   tags,
+  moveFrom,
   onClose,
 }: {
   members: Member[];
+  /** The card's board and list, for Move (saved cards only). */
+  moveFrom?: { boardId: string; listTitle: string };
   /** The board's tags, offered to switch on and off. */
   tags: Tag[];
   onClose: () => void;
@@ -67,6 +73,7 @@ export function CardDialog({
   const [archiveCard, { loading: archiving }] = useMutation(ArchiveCardMutation);
   const [deleteCard, deleting] = useDeleteCard();
   const [confirmDelete, setConfirmDelete] = useState(false);
+  const [moving, setMoving] = useState(false);
   // Escape, a click outside and Cancel ask first when something hasn't been saved.
   const [initial] = useState(() => ({ title, description, tagIds, dueDate, priority, assignees }));
   const [hasCommentDraft, setHasCommentDraft] = useState(false);
@@ -247,6 +254,25 @@ export function CardDialog({
                   Archive
                 </Box>
               </Button>
+              {moveFrom && (
+                <Tooltip title={changed ? "Save or discard your changes first" : ""}>
+                  {/* A disabled button gets no hover events, so the tooltip goes on a span. */}
+                  <span>
+                    <Button
+                      startIcon={<DriveFileMoveOutlinedIcon />}
+                      color="inherit"
+                      onClick={() => setMoving(true)}
+                      disabled={changed}
+                      aria-label="Move"
+                      sx={actionSx}
+                    >
+                      <Box component="span" sx={labelSx}>
+                        Move
+                      </Box>
+                    </Button>
+                  </span>
+                </Tooltip>
+              )}
               <Button
                 startIcon={<DeleteOutlineIcon />}
                 color="error"
@@ -276,6 +302,14 @@ export function CardDialog({
           </Stack>
         </DialogActions>
       </form>
+      {card && moveFrom && moving && (
+        <MoveCardsDialog
+          fromBoardId={moveFrom.boardId}
+          cards={[{ ...card, listTitle: moveFrom.listTitle }]}
+          onClose={() => setMoving(false)}
+          onMoved={onClose}
+        />
+      )}
       <ConfirmDelete
         open={confirmDiscard}
         title="Discard Changes?"

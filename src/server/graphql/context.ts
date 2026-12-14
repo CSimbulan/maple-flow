@@ -15,6 +15,7 @@ import {
   type ProjectDoc,
   type UserDoc,
 } from "../db/models";
+import { catchUpWeeks } from "../db/weekly";
 
 export type Loaders = ReturnType<typeof createLoaders>;
 
@@ -62,15 +63,20 @@ export function createLoaders() {
         (p) => p.orgId,
       ),
     ),
-    boardsByProject: new DataLoader<string, BoardDoc[]>(async (keys) =>
-      groupBy(
+    /**
+     * Every board in each project, past weeks and archived ones included, most recently updated
+     * first. Weekly boards are brought up to date first (see catchUpWeeks).
+     */
+    boardsByProject: new DataLoader<string, BoardDoc[]>(async (keys) => {
+      await catchUpWeeks({ projectId: { $in: ids(keys) } });
+      return groupBy(
         keys,
         await BoardModel.find({ projectId: { $in: ids(keys) } })
           .sort({ updatedAt: -1 })
           .lean<BoardDoc[]>(),
         (b) => b.projectId!,
-      ),
-    ),
+      );
+    }),
     boardById: new DataLoader<string, BoardDoc | null>(async (keys) =>
       byId(keys, await BoardModel.find({ _id: { $in: ids(keys) } }).lean<BoardDoc[]>()),
     ),

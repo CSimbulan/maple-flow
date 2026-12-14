@@ -17,6 +17,20 @@ export async function deleteCardHistory(cardIds: Types.ObjectId[]): Promise<void
   ]);
 }
 
+/** Point cards' comments and activity at the board the cards are moving to. */
+export async function moveCardHistory(
+  cardIds: Types.ObjectId[],
+  boardId: Types.ObjectId,
+): Promise<void> {
+  if (cardIds.length === 0) return;
+  await CommentModel.updateMany(
+    { cardId: { $in: cardIds } },
+    { $set: { boardId } },
+    { timestamps: false },
+  );
+  await ActivityModel.updateMany({ cardId: { $in: cardIds } }, { $set: { boardId } });
+}
+
 /** Permanently delete boards with all their lists, cards, comments and activity. */
 export async function deleteBoards(boardIds: Types.ObjectId[]): Promise<void> {
   if (boardIds.length === 0) return;

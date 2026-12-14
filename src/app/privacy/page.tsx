@@ -9,7 +9,7 @@ export const metadata: Metadata = { title: "Privacy Policy · Maple Flow" };
 export const dynamic = "force-dynamic";
 
 /** Bump when the text changes in substance (shown under the title). */
-const UPDATED = "November 29, 2026";
+const UPDATED = "December 13, 2026";
 
 const P = ({ children }: { children: React.ReactNode }) => (
   <Typography sx={{ mb: 1.5 }}>{children}</Typography>
@@ -46,7 +46,9 @@ export default function PrivacyPage() {
         <strong>What you create.</strong> Your workspaces, projects, boards, lists and cards, with
         everything you put in them: titles, descriptions, tags, priorities, due dates, assignees,
         comments, favorites and your settings. Each card keeps a history of changes (who changed
-        what, and when), shown in its activity feed.
+        what, and when), shown in its activity feed. If you turn on a board&apos;s weekly refresh,
+        we store your browser&apos;s time zone with that board, so each week starts at midnight
+        where you are.
       </P>
       <P>
         <strong>Security records.</strong> To keep accounts safe we briefly keep:
@@ -132,7 +134,8 @@ export default function PrivacyPage() {
       <LegalHeading>How long we keep it</LegalHeading>
       <P>
         We keep your account and content while your account exists. Archived items stay until you
-        restore or delete them; deleting a card, list, board, project or workspace removes it and
+        restore or delete them (a weekly board&apos;s past weeks are archived 30 days after their
+        week ends, not deleted); deleting a card, list, board, project or workspace removes it and
         its comments and history permanently. To delete your account and everything in it, write to{" "}
         {mail} from your account&apos;s email address; we&apos;ll do it within 30 days. Workspaces
         you own are deleted with your account, including other members&apos; content in them, so

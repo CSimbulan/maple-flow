@@ -272,8 +272,8 @@ export function ProjectPage({ projectId }: { projectId: string }) {
         }}
       >
         This permanently deletes the project
-        {project.boards.length > 0
-          ? ` and its ${plural(project.boards.length, "board")}, with all their lists and cards`
+        {project.boardCount > 0
+          ? ` and its ${plural(project.boardCount, "board")}, with all their lists and cards`
           : ""}
         , for everyone in {org.name}. It can&apos;t be undone.
       </ConfirmDelete>

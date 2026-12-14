@@ -48,3 +48,8 @@ export function tagTextColor(color: string): "#fff" | "#000" {
   const whiteContrast = 1.05 / (luminance(color) + 0.05);
   return whiteContrast >= 4.5 ? "#fff" : "#000";
 }
+
+/** Case-insensitive name match, so "bug" and "Bug" can't both exist on one board. */
+export function sameTagName(a: string, b: string) {
+  return a.trim().toLowerCase() === b.trim().toLowerCase();
+}

@@ -41,6 +41,7 @@ export const ListFields = graphql(`
     title
     position
     color
+    done
     cards {
       ...CardFields
     }
@@ -54,6 +55,32 @@ export const BoardTileFields = graphql(`
     background
     updatedAt
     viewerFavorite
+    weekOf
+  }
+`);
+
+/** A weekly board's schedule and where this week sits among its weeks. */
+export const BoardWeekFields = graphql(`
+  fragment BoardWeekFields on Board {
+    id
+    weekOf
+    isPastWeek
+    autoArchiveAt
+    archivedAt
+    weekly {
+      weekday
+      timeZone
+      nextRefreshAt
+    }
+    currentWeek {
+      id
+    }
+    seriesWeeks {
+      id
+      weekOf
+      isPastWeek
+      archivedAt
+    }
   }
 `);
 
@@ -89,6 +116,7 @@ export const BoardDetailQuery = graphql(`
       lists {
         ...ListFields
       }
+      ...BoardWeekFields
     }
   }
 `);
@@ -113,6 +141,48 @@ export const UpdateBoardMutation = graphql(`
       id
       title
       background
+    }
+  }
+`);
+
+export const SetWeeklyRefreshMutation = graphql(`
+  mutation SetWeeklyRefresh($boardId: ID!, $enabled: Boolean!, $weekday: Int, $timeZone: String) {
+    setWeeklyRefresh(boardId: $boardId, enabled: $enabled, weekday: $weekday, timeZone: $timeZone) {
+      ...BoardWeekFields
+      lists {
+        id
+        done
+      }
+    }
+  }
+`);
+
+// The project page re-fetches when it opens, so the new board is all this needs.
+export const StartNextWeekMutation = graphql(`
+  mutation StartNextWeek($boardId: ID!) {
+    startNextWeek(boardId: $boardId) {
+      id
+      weekOf
+    }
+  }
+`);
+
+export const RestoreBoardMutation = graphql(`
+  mutation RestoreBoard($boardId: ID!) {
+    restoreBoard(boardId: $boardId) {
+      ...BoardWeekFields
+    }
+  }
+`);
+
+export const SetListDoneMutation = graphql(`
+  mutation SetListDone($id: ID!, $done: Boolean!) {
+    setListDone(id: $id, done: $done) {
+      id
+      lists {
+        id
+        done
+      }
     }
   }
 `);
@@ -257,6 +327,90 @@ export const MoveAllCardsMutation = graphql(`
         id
         cards {
           ...CardFields
+        }
+      }
+      toList {
+        id
+        cards {
+          ...CardFields
+        }
+      }
+    }
+  }
+`);
+
+/** Boards cards can be moved to, with where each one lives. */
+export const MoveTargetsQuery = graphql(`
+  query MoveTargets {
+    moveTargets {
+      id
+      title
+      weekOf
+      project {
+        id
+        name
+        workspace {
+          id
+          name
+        }
+      }
+    }
+  }
+`);
+
+/** What the Move dialog needs to know about the board cards are going to. */
+export const MoveTargetBoardQuery = graphql(`
+  query MoveTargetBoard($id: ID!) {
+    board(id: $id) {
+      id
+      lists {
+        id
+        title
+        color
+      }
+      tags {
+        id
+        name
+      }
+      members {
+        id
+      }
+    }
+  }
+`);
+
+export const MoveCardsToBoardMutation = graphql(`
+  mutation MoveCardsToBoard(
+    $cardIds: [ID!]!
+    $toListId: ID
+    $toBoardId: ID
+    $newListTitle: String
+  ) {
+    moveCardsToBoard(
+      cardIds: $cardIds
+      toListId: $toListId
+      toBoardId: $toBoardId
+      newListTitle: $newListTitle
+    ) {
+      moved
+      fromBoard {
+        id
+        lists {
+          id
+          cards {
+            ...CardFields
+          }
+        }
+      }
+      toBoard {
+        id
+        tags {
+          id
+          name
+          color
+        }
+        lists {
+          ...ListFields
         }
       }
       toList {
@@ -534,6 +688,7 @@ export const WorkspaceQuery = graphql(`
         boards {
           id
         }
+        boardCount
       }
     }
   }
@@ -574,6 +729,16 @@ export const ProjectQuery = graphql(`
         lastActivityAt
         openCardCount
       }
+      pastWeekBoards {
+        ...BoardTileFields
+        openCardCount
+        autoArchiveAt
+      }
+      archivedBoards {
+        ...BoardTileFields
+        archivedAt
+      }
+      boardCount
       openCardCount
       dueCards {
         ...CardRowFields

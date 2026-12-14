@@ -2,6 +2,9 @@
 
 import { useMutation } from "@apollo/client/react";
 import ArchiveOutlinedIcon from "@mui/icons-material/ArchiveOutlined";
+import ArrowDropDownIcon from "@mui/icons-material/ArrowDropDown";
+import DateRangeIcon from "@mui/icons-material/DateRange";
+import EventRepeatIcon from "@mui/icons-material/EventRepeat";
 import LocalOfferOutlinedIcon from "@mui/icons-material/LocalOfferOutlined";
 import NumbersIcon from "@mui/icons-material/Numbers";
 import MoreHorizIcon from "@mui/icons-material/MoreHoriz";
@@ -10,6 +13,7 @@ import StarBorderIcon from "@mui/icons-material/StarBorder";
 import PersonAddIcon from "@mui/icons-material/PersonAdd";
 import SearchIcon from "@mui/icons-material/Search";
 import InputBase from "@mui/material/InputBase";
+import Alert from "@mui/material/Alert";
 import AvatarGroup from "@mui/material/AvatarGroup";
 import Box from "@mui/material/Box";
 import Button from "@mui/material/Button";
@@ -29,9 +33,10 @@ import { memo, useState } from "react";
 import type { Board } from "../board-moves";
 import { useShowCardCounts } from "../card-counts";
 import { formatDate } from "@/lib/format-date";
+import { weekRangeLabel, weekdayLabel } from "@/lib/weekly";
 import { DARK_TEXT, isLightColor } from "@/lib/board-colors";
 import { errorMessage, useNotify } from "../notify";
-import { DeleteBoardMutation, UpdateBoardMutation } from "../operations";
+import { DeleteBoardMutation, RestoreBoardMutation, UpdateBoardMutation } from "../operations";
 import { BAR_AVATAR_SIZE } from "./AppFrame";
 import { ArchiveDialog } from "./ArchiveDialog";
 import { FavoriteButton, STARRED_SX } from "./FavoriteButton";
@@ -42,6 +47,7 @@ import { ConfirmDelete } from "./ConfirmDelete";
 import { EditableTitle } from "./EditableTitle";
 import { ShareDialog } from "./ShareDialog";
 import { TagsDialog } from "./TagsDialog";
+import { WeeklyRefreshDialog } from "./WeeklyRefreshDialog";
 
 const breadcrumbLinkSx = {
   color: "inherit",
@@ -67,6 +73,8 @@ export const BoardHeader = memo(function BoardHeader({
   const [shareOpen, setShareOpen] = useState(false);
   const [archivedOpen, setArchivedOpen] = useState(false);
   const [tagsOpen, setTagsOpen] = useState(false);
+  const [weeklyOpen, setWeeklyOpen] = useState(false);
+  const [weeksAnchor, setWeeksAnchor] = useState<HTMLElement | null>(null);
   const [showCardCounts, setShowCardCounts] = useShowCardCounts(board.id);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [query, setQuery] = useState("");
@@ -165,8 +173,51 @@ export const BoardHeader = memo(function BoardHeader({
             onToggle={() => toggleFavorite(board)}
             sx={{ color: fg, fontSize: 22, flexShrink: 0 }}
           />
+          {/* A weekly board's dates; opens the list of its weeks. */}
+          {board.weekOf && (
+            <Button
+              size="small"
+              startIcon={<DateRangeIcon />}
+              endIcon={<ArrowDropDownIcon />}
+              aria-label={`Week of ${weekRangeLabel(board.weekOf)}, other weeks`}
+              onClick={(e) => setWeeksAnchor(e.currentTarget)}
+              sx={{
+                flexShrink: 0,
+                whiteSpace: "nowrap",
+                color: fg,
+                bgcolor: chip,
+                "&:hover": { bgcolor: chipHover },
+                minWidth: 0,
+                px: { xs: 0.75, sm: 1 },
+                // Phones keep just the dates, leaving the title more room.
+                "& .MuiButton-startIcon, & .MuiButton-endIcon": {
+                  display: { xs: "none", sm: "inherit" },
+                },
+              }}
+            >
+              {weekRangeLabel(board.weekOf)}
+            </Button>
+          )}
         </Box>
       </Box>
+      <Menu anchorEl={weeksAnchor} open={!!weeksAnchor} onClose={() => setWeeksAnchor(null)}>
+        {board.seriesWeeks
+          .filter((w) => w.weekOf)
+          .map((w) => (
+            <MenuItem
+              key={w.id}
+              component={Link}
+              href={`/b/${w.id}`}
+              selected={w.id === board.id}
+              onClick={() => setWeeksAnchor(null)}
+            >
+              <ListItemText
+                primary={weekRangeLabel(w.weekOf!)}
+                secondary={!w.isPastWeek ? "This week" : w.archivedAt ? "Archived" : undefined}
+              />
+            </MenuItem>
+          ))}
+      </Menu>
       {/* Search Cards: type, then press Enter or the magnifying glass to list the matches.
           Phones get the icon button below. */}
       <Box
@@ -311,6 +362,24 @@ export const BoardHeader = memo(function BoardHeader({
           </ListItemIcon>
           Edit Tags
         </MenuItem>
+        {/* Only the newest week can change the schedule. */}
+        {!board.isPastWeek && !board.archivedAt && (
+          <MenuItem
+            onClick={() => {
+              setMenuAnchor(null);
+              setWeeklyOpen(true);
+            }}
+          >
+            <ListItemIcon>
+              <EventRepeatIcon fontSize="small" />
+            </ListItemIcon>
+            <ListItemText
+              secondary={board.weekly ? `Every ${weekdayLabel(board.weekly.weekday)}` : "Off"}
+            >
+              Weekly Refresh
+            </ListItemText>
+          </MenuItem>
+        )}
         {/* Keeps the menu open, so the switch can be flipped back right away. */}
         <MenuItem
           role="menuitemcheckbox"
@@ -378,6 +447,7 @@ export const BoardHeader = memo(function BoardHeader({
       {shareOpen && <ShareDialog board={board} onClose={() => setShareOpen(false)} />}
       {archivedOpen && <ArchiveDialog board={board} onClose={() => setArchivedOpen(false)} />}
       {tagsOpen && <TagsDialog board={board} onClose={() => setTagsOpen(false)} />}
+      {weeklyOpen && <WeeklyRefreshDialog board={board} onClose={() => setWeeklyOpen(false)} />}
 
       <ConfirmDelete
         open={confirmDelete}
@@ -391,4 +461,79 @@ export const BoardHeader = memo(function BoardHeader({
       </ConfirmDelete>
     </Stack>
   );
+});
+
+const bannerSx = {
+  mx: { xs: 1, sm: 2 },
+  mt: 1,
+  py: 0,
+  alignItems: "center",
+  "& .MuiAlert-action .MuiButton-root": { whiteSpace: "nowrap" },
+} as const;
+
+/**
+ * A line under the header for weekly boards: an archived board (with Restore Board), a past week
+ * (with a link to this week), or this week with no Done list.
+ */
+export const WeekBanner = memo(function WeekBanner({ board }: { board: Board }) {
+  const notify = useNotify();
+  const [restoreBoard, { loading }] = useMutation(RestoreBoardMutation);
+
+  if (board.archivedAt) {
+    return (
+      <Alert
+        severity="info"
+        sx={bannerSx}
+        action={
+          <Button
+            color="inherit"
+            size="small"
+            disabled={loading}
+            onClick={() =>
+              restoreBoard({ variables: { boardId: board.id } })
+                .then(() => notify(`Restored “${board.title}”`, "success"))
+                .catch((err) => notify(errorMessage(err)))
+            }
+          >
+            Restore Board
+          </Button>
+        }
+      >
+        This board was archived on {formatDate(board.archivedAt)}. Restore it to show it in Past
+        Weeks again.
+      </Alert>
+    );
+  }
+  if (board.isPastWeek) {
+    return (
+      <Alert
+        severity="info"
+        sx={bannerSx}
+        action={
+          board.currentWeek && (
+            <Button
+              color="inherit"
+              size="small"
+              component={Link}
+              href={`/b/${board.currentWeek.id}`}
+            >
+              Open This Week
+            </Button>
+          )
+        }
+      >
+        This is a past week. You can still edit it
+        {board.autoArchiveAt ? `; it's archived on ${formatDate(board.autoArchiveAt)}.` : "."}
+      </Alert>
+    );
+  }
+  if (board.weekly && !board.lists.some((l) => l.done)) {
+    return (
+      <Alert severity="warning" sx={bannerSx}>
+        No list is marked Done, so every card will move to next week&apos;s board. Mark one with
+        Done List in its list menu.
+      </Alert>
+    );
+  }
+  return null;
 });

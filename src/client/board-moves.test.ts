@@ -45,6 +45,13 @@ const board: Board = {
   tags: [],
   owner: user,
   members: [user],
+  weekOf: null,
+  isPastWeek: false,
+  autoArchiveAt: null,
+  archivedAt: null,
+  weekly: null,
+  currentWeek: null,
+  seriesWeeks: [],
   lists: [
     {
       __typename: "List",
@@ -52,6 +59,7 @@ const board: Board = {
       title: "To do",
       position: "a0",
       color: "#B3E5FC",
+      done: false,
       cards: [card("c1", "L1", "a0"), card("c2", "L1", "a1"), card("c3", "L1", "a2")],
     },
     {
@@ -60,9 +68,18 @@ const board: Board = {
       title: "Doing",
       position: "a1",
       color: "#C8E6C9",
+      done: false,
       cards: [card("c4", "L2", "a0")],
     },
-    { __typename: "List", id: "L3", title: "Done", position: "a2", color: "#FFECB3", cards: [] },
+    {
+      __typename: "List",
+      id: "L3",
+      title: "Done",
+      position: "a2",
+      color: "#FFECB3",
+      done: true,
+      cards: [],
+    },
   ],
 };
 

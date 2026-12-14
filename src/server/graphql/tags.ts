@@ -19,8 +19,3 @@ export async function tagsOf(board: BoardDoc): Promise<TagDoc[]> {
   board.tags = fresh?.tags ?? [];
   return board.tags;
 }
-
-/** Case-insensitive name match, so "bug" and "Bug" can't both exist on one board. */
-export function sameTagName(a: string, b: string) {
-  return a.trim().toLowerCase() === b.trim().toLowerCase();
-}

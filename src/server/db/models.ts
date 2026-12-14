@@ -148,6 +148,34 @@ export interface BoardDoc extends Timestamps {
    * until the board is next loaded and gets the defaults.
    */
   tags?: TagDoc[];
+  // Weekly refresh (server/db/weekly.ts). All missing on boards that never used it.
+  /** Set on the current week's board while it starts a new board every week. */
+  weekly?: WeeklyDoc | null;
+  /** Shared by every week of a weekly board: the id of the first one. */
+  seriesId?: Types.ObjectId | null;
+  /** The week this board is for: its start day (YYYY-MM-DD in the refresh's time zone). */
+  weekOf?: string | null;
+  /** When a newer week replaced it. Set means it's a past week. */
+  endedAt?: Date | null;
+  /** When a past week will be archived. Cleared once it's archived (or restored). */
+  autoArchiveAt?: Date | null;
+  /** Set while archived: hidden from the project page, Home, the sidebar and dashboards. */
+  archivedAt?: Date | null;
+}
+
+/** How a board starts a new board every week. */
+export interface WeeklyDoc {
+  /** The start day, as JavaScript's getDay() (0 = Sunday). */
+  weekday: number;
+  /** IANA time zone of whoever turned it on; a week starts at midnight there. */
+  timeZone: string;
+  /** When the next week's board is due. */
+  nextRefreshAt: Date;
+  setById: Types.ObjectId;
+  /** Set while a refresh runs, so only one runs at a time. Older than a few minutes = stale. */
+  refreshingAt?: Date | null;
+  /** The next week's board once created, so an interrupted refresh finishes with it. */
+  nextBoardId?: Types.ObjectId | null;
 }
 
 export interface TagDoc {
@@ -165,6 +193,11 @@ export interface ListDoc extends Timestamps {
   /** Header color (hex). Null on lists from before colors existed, until their board is opened. */
   color: string | null;
   archived: boolean;
+  /**
+   * Cards here are finished: a weekly refresh leaves them on the old week. Missing = false.
+   * Stored on the list, so renaming it changes nothing.
+   */
+  done?: boolean;
 }
 
 export interface CardDoc extends Timestamps {
@@ -205,6 +238,7 @@ export const ACTIVITY_KINDS = [
   "MOVED",
   "ARCHIVED",
   "RESTORED",
+  "CARRIED_OVER",
 ] as const;
 export type ActivityKind = (typeof ACTIVITY_KINDS)[number];
 
@@ -216,11 +250,13 @@ export interface ActivityDoc {
   _id: Types.ObjectId;
   cardId: Types.ObjectId;
   boardId: Types.ObjectId;
-  actorId: Types.ObjectId;
+  /** Who did it. Null for the weekly refresh (CARRIED_OVER). */
+  actorId: Types.ObjectId | null;
   kind: ActivityKind;
   /**
    * Old and new value: list titles (CREATED has only `to`, MOVED and RESTORED both), card titles
-   * (RENAMED), dates as YYYY-MM-DD (DUE_DATE) or priorities (PRIORITY). Null for "none".
+   * (RENAMED), dates as YYYY-MM-DD (DUE_DATE), priorities (PRIORITY) or the two weeks' start
+   * days (CARRIED_OVER). Null for "none".
    */
   from: string | null;
   to: string | null;
@@ -342,9 +378,31 @@ const boardSchema = new Schema<BoardDoc>(
     background: { type: String, default: "#c62828" },
     // No default: "missing" means the board still needs its default tags (see tagsOf).
     tags: { type: [tagSchema], default: undefined },
+    weekly: {
+      type: new Schema<WeeklyDoc>(
+        {
+          weekday: { type: Number, required: true, min: 0, max: 6 },
+          timeZone: { type: String, required: true },
+          nextRefreshAt: { type: Date, required: true },
+          setById: { type: ObjectId, ref: "User", required: true },
+          refreshingAt: { type: Date, default: null },
+          nextBoardId: { type: ObjectId, ref: "Board", default: null },
+        },
+        { _id: false },
+      ),
+      default: undefined,
+    },
+    seriesId: { type: ObjectId, ref: "Board", default: undefined, index: true },
+    weekOf: { type: String, default: undefined },
+    endedAt: { type: Date, default: undefined },
+    autoArchiveAt: { type: Date, default: undefined },
+    archivedAt: { type: Date, default: undefined },
   },
   { timestamps: true },
 );
+// Found by catchUpWeeks on most page loads, so both are indexed (sparse: few boards have them).
+boardSchema.index({ "weekly.nextRefreshAt": 1 }, { sparse: true });
+boardSchema.index({ autoArchiveAt: 1 }, { sparse: true });
 
 const listSchema = new Schema<ListDoc>(
   {
@@ -353,6 +411,7 @@ const listSchema = new Schema<ListDoc>(
     position: { type: String, required: true },
     color: { type: String, default: null },
     archived: { type: Boolean, default: false },
+    done: { type: Boolean },
   },
   { timestamps: true },
 );
@@ -391,7 +450,7 @@ const activitySchema = new Schema<ActivityDoc>(
   {
     cardId: { type: ObjectId, ref: "Card", required: true },
     boardId: { type: ObjectId, ref: "Board", required: true, index: true },
-    actorId: { type: ObjectId, ref: "User", required: true },
+    actorId: { type: ObjectId, ref: "User", default: null },
     kind: { type: String, enum: ACTIVITY_KINDS, required: true },
     from: { type: String, default: null },
     to: { type: String, default: null },

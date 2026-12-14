@@ -10,6 +10,7 @@ type ActivityDay {
 enum ActivityKind {
   ARCHIVED
   ASSIGNEES
+  CARRIED_OVER
   CREATED
   DESCRIPTION
   DUE_DATE
@@ -27,17 +28,28 @@ type ActivityTag {
 }
 
 type Board {
+  archivedAt: String
+
   """Archived cards on this board, most recently archived first."""
   archivedCards: [Card!]!
 
   """Archived lists on this board, most recently archived first."""
   archivedLists: [List!]!
+
+  """When this past week will be archived."""
+  autoArchiveAt: String
   background: String!
   createdAt: String!
+
+  """The newest week of this weekly board, if the viewer can open it."""
+  currentWeek: Board
 
   """People added to this board directly who aren't in its workspace."""
   guests: [User!]!
   id: ID!
+
+  """Whether a newer week of this weekly board replaced it."""
+  isPastWeek: Boolean!
 
   """
   The later of the board's own last edit and the newest card activity on it.
@@ -55,6 +67,11 @@ type Board {
   owner: User!
   project: Project
 
+  """
+  Every week of this weekly board the viewer can open (this one included), newest first. Empty for other boards.
+  """
+  seriesWeeks: [Board!]!
+
   """Tags that cards on this board can carry, in the order they were added."""
   tags: [Tag!]!
   title: String!
@@ -65,6 +82,14 @@ type Board {
 
   """Whether the viewer starred this board."""
   viewerFavorite: Boolean!
+
+  """For a weekly board, the start day of its week (YYYY-MM-DD)."""
+  weekOf: String
+
+  """
+  Set when this board starts a new board every week (only this week's board).
+  """
+  weekly: WeeklyRefresh
 }
 
 type Card {
@@ -95,6 +120,9 @@ type Card {
 
 """Something someone did to a card."""
 type CardActivity {
+  """
+  Who did it; null for the weekly refresh (CARRIED_OVER) or a deleted user.
+  """
   actor: User
 
   """Tag names added (TAGS)."""
@@ -108,7 +136,7 @@ type CardActivity {
   createdAt: String!
 
   """
-  Old value: list title (MOVED), card title (RENAMED), YYYY-MM-DD (DUE_DATE) or Priority value (PRIORITY). Null means none.
+  Old value: list title (MOVED), card title (RENAMED), YYYY-MM-DD (DUE_DATE), Priority value (PRIORITY) or the old week's start day, YYYY-MM-DD (CARRIED_OVER). Null means none.
   """
   from: String
   id: ID!
@@ -205,6 +233,9 @@ type List {
 
   """Header color, a hex string such as #B3E5FC."""
   color: String!
+
+  """Whether cards here are finished: a weekly refresh leaves them behind."""
+  done: Boolean!
   id: ID!
   position: String!
   title: String!
@@ -221,6 +252,15 @@ type MoveCardsPayload {
 
   """How many cards moved."""
   moved: Int!
+  toList: List!
+}
+
+type MoveCardsToBoardPayload {
+  fromBoard: Board!
+
+  """How many cards moved."""
+  moved: Int!
+  toBoard: Board!
   toList: List!
 }
 
@@ -297,6 +337,11 @@ type Mutation {
   """
   moveAllCards(fromListId: ID!, toListId: ID!): MoveCardsPayload!
   moveCard(afterId: ID, beforeId: ID, id: ID!, toListId: ID!): MoveCardPayload!
+
+  """
+  Move active cards from one board to the bottom of a list on another board, keeping their order on the board they leave. Give `toListId`, or `toBoardId` and `newListTitle` to add a list at the end of that board first (with the color and Done mark of the cards' list when they all come from one). Tags go by name: ones the other board lacks are added to it. Assignees who can't open it are unassigned. Comments and activity go with the cards.
+  """
+  moveCardsToBoard(cardIds: [ID!]!, newListTitle: String, toBoardId: ID, toListId: ID): MoveCardsToBoardPayload!
   moveList(afterId: ID, beforeId: ID, id: ID!): Board!
 
   """
@@ -314,6 +359,11 @@ type Mutation {
   renameWorkspace(id: ID!, name: String!): Workspace!
 
   """
+  Un-archive a board. A restored past week isn't archived again on its own.
+  """
+  restoreBoard(boardId: ID!): Board!
+
+  """
   Un-archive a card, at the bottom of its original list or of `listId` if given. If the original list is archived too, `listId` is required.
   """
   restoreCard(id: ID!, listId: ID): RestoreCardPayload!
@@ -326,8 +376,27 @@ type Mutation {
   """Star (favorite: true) or unstar a board you can open."""
   setBoardFavorite(boardId: ID!, favorite: Boolean!): FavoritePayload!
 
+  """
+  Mark a list as Done (its cards are finished, and a weekly refresh leaves them behind) or unmark it. Several lists can be Done.
+  """
+  setListDone(done: Boolean!, id: ID!): Board!
+
   """Choose where you land after signing in."""
   setStartPage(page: StartPage!): User!
+
+  """
+  Turn a board's weekly refresh on or off, or change its start day. On its start day (12:00 AM in `timeZone`) a new board takes over with the cards that aren't in a Done list, and this one becomes a past week. Turning it on marks a Done list if none is.
+  """
+  setWeeklyRefresh(
+    boardId: ID!
+    enabled: Boolean!
+
+    """IANA time zone, required to turn it on."""
+    timeZone: String
+
+    """0 = Sunday … 6 = Saturday. Default Monday."""
+    weekday: Int
+  ): Board!
 
   """Star (favorite: true) or unstar a workspace you belong to."""
   setWorkspaceFavorite(favorite: Boolean!, workspaceId: ID!): FavoritePayload!
@@ -336,6 +405,11 @@ type Mutation {
   Reorder a list's active cards once, for everyone. Cards can still be dragged afterwards. Not recorded in the cards' activity, like other reordering.
   """
   sortList(by: CardSort!, id: ID!): List!
+
+  """
+  Start a weekly board's next week now instead of on its start day. It counts as that week's refresh. Returns the new board.
+  """
+  startNextWeek(boardId: ID!): Board!
 
   """
   Make another member the owner. Owner only. The previous owner stays on as a member.
@@ -371,7 +445,15 @@ type Project {
   """
   activity(days: Int = 14, timeZone: String!): [ActivityDay!]!
 
-  """The project's boards, most recently updated first."""
+  """The project's archived boards, most recently archived first."""
+  archivedBoards: [Board!]!
+
+  """Every board in the project, past weeks and archived boards included."""
+  boardCount: Int!
+
+  """
+  The project's boards, most recently updated first, leaving out past weeks of weekly boards and archived boards.
+  """
   boards: [Board!]!
   createdAt: String!
 
@@ -386,6 +468,11 @@ type Project {
   Cards on the project's boards that aren't archived or in archived lists.
   """
   openCardCount: Int!
+
+  """
+  Past weeks of the project's weekly boards that aren't archived, newest first.
+  """
+  pastWeekBoards: [Board!]!
 
   """Open cards per priority, most urgent first, then cards with none."""
   priorityCounts: [PriorityCount!]!
@@ -425,6 +512,11 @@ type Query {
   """A card (active or archived), or null if the viewer can't open it."""
   card(id: ID!): Card
   me: User
+
+  """
+  Boards the viewer can move cards to: every board they can open, leaving out past weeks of weekly boards and archived boards.
+  """
+  moveTargets: [Board!]!
 
   """
   How many things the viewer did (card activity and comments) on each of the last `days` days in `timeZone`, oldest first, including days with none.
@@ -489,6 +581,17 @@ type User {
   Where they land after signing in. Only for the viewer; null for others.
   """
   startPage: StartPage
+}
+
+"""How a board starts a new board every week."""
+type WeeklyRefresh {
+  nextRefreshAt: String!
+
+  """IANA time zone; each week starts at 12:00 AM there."""
+  timeZone: String!
+
+  """The start day: 0 = Sunday … 6 = Saturday."""
+  weekday: Int!
 }
 
 type Workspace {

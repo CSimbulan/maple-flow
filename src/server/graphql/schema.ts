@@ -1,12 +1,19 @@
 import { lexicographicSortSchema } from "graphql";
-import type { Model, Types } from "mongoose";
+import { Types, type Model } from "mongoose";
 import { z } from "zod";
 import { defaultListColor } from "../../lib/list-colors";
 import { initialPositions, insertIndex, planInsert, positionsAfter } from "../../lib/position";
 import { sortCards, type SortableCard } from "../../lib/card-sort";
 import { PRIORITIES } from "../../lib/priority";
-import { DEFAULT_TAGS } from "../../lib/tags";
+import { DEFAULT_TAGS, sameTagName } from "../../lib/tags";
 import { cardFileSchema, normalizeCards } from "../../lib/card-file";
+import {
+  DEFAULT_WEEKDAY,
+  guessDoneList,
+  isTimeZone,
+  nextWeekStart,
+  weekOf,
+} from "../../lib/weekly";
 import {
   ActivityModel,
   BoardModel,
@@ -18,16 +25,18 @@ import {
   type BoardDoc,
   type CardDoc,
   type ListDoc,
+  type TagDoc,
   type UserDoc,
 } from "../db/models";
 import { createBuilder } from "./builder";
 import type { Context } from "./context";
 import { badInput, forbidden, notFound, objectId, parse } from "./errors";
-import { sameTagName, tagsOf } from "./tags";
+import { tagsOf } from "./tags";
 import { defineWorkspaceSchema } from "./workspaces";
 import { cardChanges, creationEntries, logActivity } from "./activity";
 import { defineCommentSchema } from "./comments";
-import { deleteCardHistory } from "../db/cascade";
+import { deleteCardHistory, moveCardHistory } from "../db/cascade";
+import { catchUpWeeks, refreshBoard, weekIsDue } from "../db/weekly";
 import {
   boardAudienceIds,
   canOpenBoard,
@@ -47,10 +56,14 @@ const description = z.string().max(10_000);
 const tagName = z.string().trim().min(1, "Tag name can't be empty").max(40);
 const tagColor = z.string().regex(/^#[0-9a-fA-F]{6}$/, "Color must be a hex color");
 const MAX_TAGS = 50;
+/** The most cards moveCardsToBoard takes at once (a full list, with room to spare). */
+const MAX_MOVED_CARDS = 500;
 const dueDate = z.union([z.iso.date(), z.iso.datetime({ offset: true })]).nullable();
 const email = z.email().transform((e) => e.toLowerCase());
 
 const DEFAULT_LISTS = ["To do", "Doing", "Done"];
+/** The default list whose cards are finished (see ListDoc.done). */
+const DEFAULT_DONE_LIST = "Done";
 
 /** Card fields besides the title, shared by createCard and updateCard. All optional. */
 const cardDetails = z.object({
@@ -108,8 +121,9 @@ async function sortableCards(cards: CardDoc[]): Promise<(SortableCard & { doc: C
       { $match: { cardId: { $in: cardIds } } },
       { $group: { _id: "$cardId", count: { $sum: 1 }, last: { $max: "$createdAt" } } },
     ]),
+    // Not the weekly refresh's entries (no actor): carrying a card over isn't an edit.
     ActivityModel.aggregate<Stats>([
-      { $match: { cardId: { $in: cardIds } } },
+      { $match: { cardId: { $in: cardIds }, actorId: { $ne: null } } },
       { $group: { _id: "$cardId", count: { $sum: 1 }, last: { $max: "$createdAt" } } },
     ]),
     // Entering a list is always logged (created in it, moved to it, restored to it), so the
@@ -194,6 +208,7 @@ export function buildSchema() {
     CardRef,
     MoveCardPayloadRef,
     MoveCardsPayloadRef,
+    MoveCardsToBoardPayloadRef,
     RestoreCardPayloadRef,
     RestoreListPayloadRef,
     DeleteCardPayloadRef,
@@ -227,7 +242,13 @@ export function buildSchema() {
         type: BoardRef,
         nullable: true,
         args: { id: t.arg.id({ required: true }) },
-        resolve: (_root, { id }, ctx) => requireBoardAccess(ctx, id).catch(() => null),
+        resolve: async (_root, { id }, ctx) => {
+          const board = await requireBoardAccess(ctx, id).catch(() => null);
+          if (!board || !weekIsDue(board)) return board;
+          // A weekly board whose next week is due (or a past week whose 30 days are up).
+          await catchUpWeeks({ _id: board._id });
+          return reloadBoard(ctx, board._id);
+        },
       }),
     }),
   });
@@ -263,6 +284,7 @@ export function buildSchema() {
               title: listTitle,
               position: positions[i],
               color: defaultListColor(i),
+              ...(listTitle === DEFAULT_DONE_LIST ? { done: true } : {}),
             })),
           );
           return reloadBoard(ctx, board._id);
@@ -300,6 +322,99 @@ export function buildSchema() {
             BoardModel.deleteOne({ _id: id }),
           ]);
           return id;
+        },
+      }),
+      setWeeklyRefresh: t.field({
+        type: BoardRef,
+        description:
+          "Turn a board's weekly refresh on or off, or change its start day. On its start day " +
+          "(12:00 AM in `timeZone`) a new board takes over with the cards that aren't in a Done " +
+          "list, and this one becomes a past week. Turning it on marks a Done list if none is.",
+        args: {
+          boardId: t.arg.id({ required: true }),
+          enabled: t.arg.boolean({ required: true }),
+          weekday: t.arg.int({ description: "0 = Sunday … 6 = Saturday. Default Monday." }),
+          timeZone: t.arg.string({ description: "IANA time zone, required to turn it on." }),
+        },
+        resolve: async (_root, args, ctx) => {
+          const userId = requireUserId(ctx);
+          const board = await requireBoardAccess(ctx, args.boardId);
+          if (board.endedAt || board.archivedAt) {
+            throw badInput("Only the newest week of a board can refresh weekly");
+          }
+          if (!args.enabled) {
+            await BoardModel.updateOne(
+              { _id: board._id },
+              { $unset: { weekly: 1, weekOf: 1 } },
+              { timestamps: false },
+            );
+            return reloadBoard(ctx, board._id);
+          }
+          const input = parse(
+            z.object({
+              weekday: z.number().int().min(0).max(6),
+              timeZone: z.string().refine(isTimeZone, "Unknown time zone"),
+            }),
+            { weekday: args.weekday ?? DEFAULT_WEEKDAY, timeZone: args.timeZone ?? "" },
+          );
+          const same =
+            board.weekly?.weekday === input.weekday && board.weekly.timeZone === input.timeZone;
+          if (!same) {
+            const now = new Date();
+            await BoardModel.updateOne(
+              { _id: board._id },
+              {
+                $set: {
+                  weekly: {
+                    weekday: input.weekday,
+                    timeZone: input.timeZone,
+                    nextRefreshAt: nextWeekStart(now, input.weekday, input.timeZone).startsAt,
+                    setById: userId,
+                  },
+                  weekOf: weekOf(now, input.weekday, input.timeZone),
+                  seriesId: board.seriesId ?? board._id,
+                },
+              },
+              { timestamps: false },
+            );
+          }
+          const lists = await ctx.loaders.listsByBoard.load(board._id.toString());
+          if (!lists.some((l) => l.done)) {
+            const guess = guessDoneList(lists);
+            if (guess) await ListModel.updateOne({ _id: guess._id }, { $set: { done: true } });
+          }
+          return reloadBoard(ctx, board._id);
+        },
+      }),
+      startNextWeek: t.field({
+        type: BoardRef,
+        description:
+          "Start a weekly board's next week now instead of on its start day. It counts as that " +
+          "week's refresh. Returns the new board.",
+        args: { boardId: t.arg.id({ required: true }) },
+        resolve: async (_root, args, ctx) => {
+          const board = await requireBoardAccess(ctx, args.boardId);
+          if (!board.weekly) throw badInput("Turn on Weekly Refresh first");
+          const newId = await refreshBoard(board._id, new Date(), { early: true });
+          if (!newId) throw badInput("The next week is already starting. Try again in a moment.");
+          if (board.projectId) ctx.loaders.boardsByProject.clear(board.projectId.toString());
+          await reloadBoard(ctx, board._id);
+          return reloadBoard(ctx, newId);
+        },
+      }),
+      restoreBoard: t.field({
+        type: BoardRef,
+        description: "Un-archive a board. A restored past week isn't archived again on its own.",
+        args: { boardId: t.arg.id({ required: true }) },
+        resolve: async (_root, args, ctx) => {
+          const board = await requireBoardAccess(ctx, args.boardId);
+          await BoardModel.updateOne(
+            { _id: board._id },
+            { $unset: { archivedAt: 1, autoArchiveAt: 1 } },
+            { timestamps: false },
+          );
+          if (board.projectId) ctx.loaders.boardsByProject.clear(board.projectId.toString());
+          return reloadBoard(ctx, board._id);
         },
       }),
       addBoardMember: t.field({
@@ -490,6 +605,18 @@ export function buildSchema() {
           }
           ctx.loaders.cardsByList.clear(list._id.toString());
           return list;
+        },
+      }),
+      setListDone: t.field({
+        type: BoardRef,
+        description:
+          "Mark a list as Done (its cards are finished, and a weekly refresh leaves them behind) " +
+          "or unmark it. Several lists can be Done.",
+        args: { id: t.arg.id({ required: true }), done: t.arg.boolean({ required: true }) },
+        resolve: async (_root, args, ctx) => {
+          const list = await requireList(ctx, args.id);
+          await ListModel.updateOne({ _id: list._id }, { $set: { done: args.done } });
+          return reloadBoard(ctx, list.boardId);
         },
       }),
       archiveList: t.field({
@@ -736,6 +863,162 @@ export function buildSchema() {
           ctx.loaders.cardsByList.clear(fromList._id.toString());
           ctx.loaders.cardsByList.clear(toList._id.toString());
           return { fromList, toList, moved: cards.length };
+        },
+      }),
+      moveCardsToBoard: t.field({
+        type: MoveCardsToBoardPayloadRef,
+        description:
+          "Move active cards from one board to the bottom of a list on another board, keeping " +
+          "their order on the board they leave. Give `toListId`, or `toBoardId` and " +
+          "`newListTitle` to add a list at the end of that board first (with the color and " +
+          "Done mark of the cards' list when they all come from one). " +
+          "Tags go by name: ones the other board lacks are " +
+          "added to it. Assignees who can't open it are unassigned. Comments and activity go " +
+          "with the cards.",
+        args: {
+          cardIds: t.arg.idList({ required: true }),
+          toListId: t.arg.id(),
+          toBoardId: t.arg.id(),
+          newListTitle: t.arg.string(),
+        },
+        resolve: async (_root, args, ctx) => {
+          const ids = [...new Set(args.cardIds)];
+          if (ids.length === 0) throw badInput("Choose at least one card");
+          if (ids.length > MAX_MOVED_CARDS) {
+            throw badInput(`Move up to ${MAX_MOVED_CARDS} cards at a time`);
+          }
+          const cards = await CardModel.find({
+            _id: { $in: ids.map((id) => objectId(id, "Card")) },
+            archived: false,
+          }).lean<CardDoc[]>();
+          if (cards.length !== ids.length) throw notFound("Card");
+          const fromBoardId = cards[0].boardId;
+          if (cards.some((c) => !c.boardId.equals(fromBoardId))) {
+            throw badInput("Cards must all be on the same board");
+          }
+          const fromBoard = await requireBoardAccess(ctx, fromBoardId.toString()).catch(() => {
+            throw notFound("Card");
+          });
+          let toList: ListDoc | null = null;
+          let toBoard: BoardDoc;
+          if (args.toListId) {
+            toList = await requireList(ctx, args.toListId);
+            toBoard = (await ctx.loaders.boardById.load(toList.boardId.toString()))!;
+          } else if (args.toBoardId && args.newListTitle != null) {
+            toBoard = await requireBoardAccess(ctx, args.toBoardId);
+          } else {
+            throw badInput("Choose a list, or a board and a title for a new list");
+          }
+          if (toBoard._id.equals(fromBoardId)) {
+            throw badInput("Those cards are already on this board");
+          }
+          if (toBoard.archivedAt) throw badInput("Restore that board before moving cards to it");
+          const newListTitle = toList
+            ? null
+            : parse(z.object({ title }), { title: args.newListTitle }).title;
+
+          // In board order: by list, then by place in the list.
+          const fromLists = await ListModel.find({ boardId: fromBoardId })
+            .sort({ position: 1 })
+            .lean<ListDoc[]>();
+          const listIndex = new Map(fromLists.map((l, i) => [l._id.toString(), i]));
+          const listTitle = new Map(fromLists.map((l) => [l._id.toString(), l.title]));
+          cards.sort(
+            (a, b) =>
+              listIndex.get(a.listId.toString())! - listIndex.get(b.listId.toString())! ||
+              (a.position < b.position ? -1 : a.position > b.position ? 1 : 0),
+          );
+
+          if (!toList) {
+            // Cards from a single list bring its color and Done mark to the new one.
+            const sourceIds = new Set(cards.map((c) => c.listId.toString()));
+            const source =
+              sourceIds.size === 1 ? fromLists.find((l) => sourceIds.has(l._id.toString())) : null;
+            const position = await positionIn(ListModel, { boardId: toBoard._id }, null);
+            const color =
+              source?.color ??
+              defaultListColor(
+                await ListModel.countDocuments({ boardId: toBoard._id, archived: false }),
+              );
+            const created = await ListModel.create({
+              boardId: toBoard._id,
+              title: newListTitle!,
+              position,
+              color,
+              ...(source?.done ? { done: true } : {}),
+            });
+            toList = created.toObject() as ListDoc;
+          }
+
+          // Tags by name; the other board gets the ones it doesn't have (while there's room).
+          const fromTags = await tagsOf(fromBoard);
+          const toTags = [...(await tagsOf(toBoard))];
+          const tagFor = new Map<string, Types.ObjectId>();
+          const addedTags: TagDoc[] = [];
+          for (const id of new Set(cards.flatMap((c) => (c.tagIds ?? []).map(String)))) {
+            const tag = fromTags.find((t) => t._id.toString() === id);
+            if (!tag) continue;
+            const match = toTags.find((t) => sameTagName(t.name, tag.name));
+            if (match) tagFor.set(id, match._id);
+            else if (toTags.length < MAX_TAGS) {
+              const copy = { _id: new Types.ObjectId(), name: tag.name, color: tag.color };
+              toTags.push(copy);
+              addedTags.push(copy);
+              tagFor.set(id, copy._id);
+            }
+          }
+          if (addedTags.length > 0) {
+            await BoardModel.updateOne(
+              { _id: toBoard._id },
+              { $push: { tags: { $each: addedTags } } },
+            );
+          }
+
+          const audience = new Set(await boardAudienceIds(ctx, toBoard));
+          const last = await CardModel.findOne({ listId: toList._id, archived: false })
+            .sort({ position: -1 })
+            .select({ position: 1 })
+            .lean<{ position: string }>();
+          const positions = positionsAfter(last?.position ?? null, cards.length);
+          const cardIds = cards.map((c) => c._id);
+          // History first, so it never points at a board its card has left.
+          await moveCardHistory(cardIds, toBoard._id);
+          await CardModel.bulkWrite(
+            cards.map((c, i) => ({
+              updateOne: {
+                filter: { _id: c._id },
+                update: {
+                  $set: {
+                    boardId: toBoard._id,
+                    listId: toList._id,
+                    position: positions[i],
+                    tagIds: (c.tagIds ?? []).flatMap((id) => tagFor.get(id.toString()) ?? []),
+                    assigneeIds: c.assigneeIds.filter((id) => audience.has(id.toString())),
+                  },
+                },
+              },
+            })),
+          );
+          for (const card of cards) {
+            await logActivity(ctx, { _id: card._id, boardId: toBoard._id }, [
+              {
+                kind: "MOVED",
+                from: `${fromBoard.title} › ${listTitle.get(card.listId.toString())}`,
+                to: `${toBoard.title} › ${toList.title}`,
+              },
+            ]);
+          }
+
+          for (const id of new Set([...cards.map((c) => c.listId.toString())])) {
+            ctx.loaders.cardsByList.clear(id);
+          }
+          ctx.loaders.cardsByList.clear(toList._id.toString());
+          return {
+            fromBoard: await reloadBoard(ctx, fromBoardId),
+            toBoard: await reloadBoard(ctx, toBoard._id),
+            toList,
+            moved: cards.length,
+          };
         },
       }),
       archiveCard: t.field({

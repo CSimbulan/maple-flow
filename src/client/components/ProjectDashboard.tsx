@@ -1,12 +1,19 @@
 "use client";
 
+import { useMutation } from "@apollo/client/react";
+import ExpandMoreIcon from "@mui/icons-material/ExpandMore";
 import Box from "@mui/material/Box";
+import Button from "@mui/material/Button";
 import Chip from "@mui/material/Chip";
 import FormControlLabel from "@mui/material/FormControlLabel";
 import Paper from "@mui/material/Paper";
 import Stack from "@mui/material/Stack";
 import Switch from "@mui/material/Switch";
 import Typography from "@mui/material/Typography";
+import ListItem from "@mui/material/ListItem";
+import ListItemButton from "@mui/material/ListItemButton";
+import ListItemText from "@mui/material/ListItemText";
+import MuiList from "@mui/material/List";
 import Link from "next/link";
 import { useState } from "react";
 import { BRAND } from "@/brand";
@@ -19,8 +26,12 @@ import {
 } from "@/lib/assigned-sort";
 import { BOARD_SORTS, BOARD_SORT_LABELS, parseBoardSort, sortBoards } from "@/lib/board-sort";
 import { dueBucket } from "@/lib/due-buckets";
+import { formatDate } from "@/lib/format-date";
+import { weekRangeLabel } from "@/lib/weekly";
 import { PRIORITY_LABELS } from "@/lib/priority";
 import { activityGroupText } from "../activity-text";
+import { errorMessage, useNotify } from "../notify";
+import { RestoreBoardMutation } from "../operations";
 import { ActivityChart, visuallyHidden } from "./ActivityChart";
 import { ActivityPart } from "./ActivityPart";
 import { BoardTiles } from "./BoardTiles";
@@ -102,6 +113,7 @@ export function ProjectDashboard({ project, viewerId }: { project: Project; view
     return {
       ...b,
       caption: [
+        ...(b.weekOf ? [weekRangeLabel(b.weekOf)] : []),
         b.openCardCount === 0
           ? "No cards"
           : `${cards(b.openCardCount)}${overdue > 0 ? ` · ${overdue} overdue` : ""}`,
@@ -169,6 +181,10 @@ export function ProjectDashboard({ project, viewerId }: { project: Project; view
       >
         <BoardTiles boards={boards} projectId={project.id} />
       </Section>
+
+      {(project.pastWeekBoards.length > 0 || project.archivedBoards.length > 0) && (
+        <PastWeeks project={project} />
+      )}
 
       <Section
         id={DUE_SECTION_ID}
@@ -253,6 +269,108 @@ export function ProjectDashboard({ project, viewerId }: { project: Project; view
         </Box>
       </Box>
     </>
+  );
+}
+
+/**
+ * Weekly boards' past weeks, collapsed until opened, newest first. Archived ones (30 days after
+ * their week ended) are listed under "Show archived", with Restore Board.
+ */
+function PastWeeks({ project }: { project: Project }) {
+  const notify = useNotify();
+  const [open, setOpen] = useState(false);
+  const [showArchived, setShowArchived] = useState(false);
+  // The project's lists of past and archived boards come back with the page's query.
+  const [restoreBoard, { loading }] = useMutation(RestoreBoardMutation, {
+    refetchQueries: ["Project"],
+  });
+  const past = project.pastWeekBoards;
+  const archived = project.archivedBoards;
+  const tiles = past.map((b) => ({
+    ...b,
+    caption: [
+      ...(b.weekOf ? [weekRangeLabel(b.weekOf)] : []),
+      b.openCardCount === 0 ? "No cards" : cards(b.openCardCount),
+    ],
+  }));
+
+  return (
+    <Section
+      title={`Past Weeks (${past.length})`}
+      action={
+        <Button
+          size="small"
+          aria-expanded={open}
+          onClick={() => setOpen(!open)}
+          endIcon={
+            <ExpandMoreIcon
+              sx={{ transform: open ? "rotate(180deg)" : "none", transition: "transform 150ms" }}
+            />
+          }
+        >
+          {open ? "Hide" : "Show"}
+        </Button>
+      }
+    >
+      {open && (
+        <>
+          {tiles.length > 0 ? (
+            <BoardTiles boards={tiles} />
+          ) : (
+            <Empty>Every past week is archived.</Empty>
+          )}
+          {archived.length > 0 && (
+            <Box sx={{ mt: 2 }}>
+              <FormControlLabel
+                control={
+                  <Switch
+                    size="small"
+                    checked={showArchived}
+                    onChange={(e) => setShowArchived(e.target.checked)}
+                  />
+                }
+                label={<Typography variant="body2">Show archived ({archived.length})</Typography>}
+              />
+              {showArchived && (
+                <Paper variant="outlined" sx={{ mt: 1 }}>
+                  <MuiList dense disablePadding>
+                    {archived.map((b, i) => (
+                      <ListItem
+                        key={b.id}
+                        divider={i < archived.length - 1}
+                        disablePadding
+                        secondaryAction={
+                          <Button
+                            size="small"
+                            disabled={loading}
+                            onClick={() =>
+                              restoreBoard({ variables: { boardId: b.id } })
+                                .then(() => notify(`Restored “${b.title}”`, "success"))
+                                .catch((err) => notify(errorMessage(err)))
+                            }
+                          >
+                            Restore Board
+                          </Button>
+                        }
+                      >
+                        <ListItemButton component={Link} href={`/b/${b.id}`} sx={{ pr: 18 }}>
+                          <ListItemText
+                            primary={
+                              b.weekOf ? `${b.title} · ${weekRangeLabel(b.weekOf)}` : b.title
+                            }
+                            secondary={b.archivedAt && `Archived ${formatDate(b.archivedAt)}`}
+                          />
+                        </ListItemButton>
+                      </ListItem>
+                    ))}
+                  </MuiList>
+                </Paper>
+              )}
+            </Box>
+          )}
+        </>
+      )}
+    </Section>
   );
 }
 

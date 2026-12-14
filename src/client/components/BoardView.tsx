@@ -55,7 +55,7 @@ import {
   MoveListMutation,
 } from "../operations";
 import { defaultListColor, LIST_COLORS } from "@/lib/list-colors";
-import { BoardHeader } from "./BoardHeader";
+import { BoardHeader, WeekBanner } from "./BoardHeader";
 import { CardDialog } from "./CardDialog";
 import { CardSearchDialog } from "./CardSearchDialog";
 import { ColorSwatches } from "./ColorSwatches";
@@ -383,6 +383,7 @@ function BoardCanvas({ board }: { board: Board }) {
       }}
     >
       <BoardHeader board={board} onSearch={openSearch} />
+      <WeekBanner board={board} />
       <DndContext
         sensors={sensors}
         collisionDetection={collisionDetection}
@@ -418,6 +419,7 @@ function BoardCanvas({ board }: { board: Board }) {
                   cardIds={columns.cards[id] ?? []}
                   cardsById={cardsById}
                   accent={accent}
+                  boardId={board.id}
                   lists={board.lists}
                   tags={board.tags}
                   onOpenCard={setOpenCardId}
@@ -482,7 +484,16 @@ function BoardCanvas({ board }: { board: Board }) {
         />
       )}
       {openCard && (
-        <CardDialog card={openCard} members={board.members} tags={board.tags} onClose={closeCard} />
+        <CardDialog
+          card={openCard}
+          members={board.members}
+          tags={board.tags}
+          moveFrom={{
+            boardId: board.id,
+            listTitle: board.lists.find((l) => l.id === openCard.listId)?.title ?? "",
+          }}
+          onClose={closeCard}
+        />
       )}
       {newCardList && (
         <CardDialog

@@ -12,7 +12,8 @@ import type { SchemaParts } from "./builder";
 import type { Context } from "./context";
 import { forbidden, notFound, objectId, parse } from "./errors";
 import { requireCard, requireUserId } from "./permissions";
-import { sameTagName, tagsOf } from "./tags";
+import { sameTagName } from "../../lib/tags";
+import { tagsOf } from "./tags";
 
 const commentText = z.string().trim().min(1, "Comment can't be empty").max(5_000);
 
@@ -87,14 +88,16 @@ export function defineCommentSchema({
       actor: t.field({
         type: UserRef,
         nullable: true,
-        resolve: (a, _args, ctx) => user(ctx, a.actorId),
+        description: "Who did it; null for the weekly refresh (CARRIED_OVER) or a deleted user.",
+        resolve: (a, _args, ctx) => (a.actorId ? user(ctx, a.actorId) : null),
       }),
       createdAt: t.string({ resolve: (a) => a.createdAt.toISOString() }),
       from: t.exposeString("from", {
         nullable: true,
         description:
-          "Old value: list title (MOVED), card title (RENAMED), YYYY-MM-DD (DUE_DATE) or " +
-          "Priority value (PRIORITY). Null means none.",
+          "Old value: list title (MOVED), card title (RENAMED), YYYY-MM-DD (DUE_DATE), " +
+          "Priority value (PRIORITY) or the old week's start day, YYYY-MM-DD (CARRIED_OVER). " +
+          "Null means none.",
       }),
       to: t.exposeString("to", {
         nullable: true,

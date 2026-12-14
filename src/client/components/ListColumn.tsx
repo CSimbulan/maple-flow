@@ -6,7 +6,9 @@ import { SortableContext, useSortable, verticalListSortingStrategy } from "@dnd-
 import { CSS } from "@dnd-kit/utilities";
 import AddIcon from "@mui/icons-material/Add";
 import ChevronRightIcon from "@mui/icons-material/ChevronRight";
+import DriveFileMoveOutlinedIcon from "@mui/icons-material/DriveFileMoveOutlined";
 import MoreHorizIcon from "@mui/icons-material/MoreHoriz";
+import TaskAltIcon from "@mui/icons-material/TaskAlt";
 import Box from "@mui/material/Box";
 import Button from "@mui/material/Button";
 import Divider from "@mui/material/Divider";
@@ -15,6 +17,8 @@ import Menu from "@mui/material/Menu";
 import ListItemText from "@mui/material/ListItemText";
 import MenuItem from "@mui/material/MenuItem";
 import Stack from "@mui/material/Stack";
+import Switch from "@mui/material/Switch";
+import Tooltip from "@mui/material/Tooltip";
 import Typography from "@mui/material/Typography";
 import { memo, useMemo, useState } from "react";
 import type { BoardCard, BoardList } from "../board-moves";
@@ -24,6 +28,7 @@ import {
   ArchiveListMutation,
   MoveAllCardsMutation,
   RenameListMutation,
+  SetListDoneMutation,
   SortListMutation,
   UpdateListColorMutation,
 } from "../operations";
@@ -39,6 +44,7 @@ import { ColorSwatches } from "./ColorSwatches";
 import { ConfirmDelete } from "./ConfirmDelete";
 import { EditableTitle } from "./EditableTitle";
 import { ImportCardsDialog } from "./ImportCardsDialog";
+import { MoveCardsDialog } from "./MoveCardsDialog";
 
 /**
  * On phones a list fills most of the screen with the next one peeking in, and the board snaps
@@ -72,6 +78,7 @@ export const ListColumn = memo(function ListColumn({
   cardIds,
   cardsById,
   accent,
+  boardId,
   lists,
   tags,
   onOpenCard,
@@ -90,6 +97,8 @@ export const ListColumn = memo(function ListColumn({
   onHighlightDone: () => void;
   /** Show the card count (with its breakdown by priority) in the header. */
   showCount?: boolean;
+  /** The board's id, for moving cards to another board. */
+  boardId: string;
   /** All of the board's lists, in board order (this one is left out for Move All Cards). */
   lists: { id: string; title: string; color: string }[];
   /** The board's tags, which Import Cards matches the file's tag names against. */
@@ -126,11 +135,13 @@ export const ListColumn = memo(function ListColumn({
   const [updateListColor] = useMutation(UpdateListColorMutation);
   const [archiveList] = useMutation(ArchiveListMutation);
   const [sortList] = useMutation(SortListMutation);
+  const [setListDone] = useMutation(SetListDoneMutation);
   // The sort options open in a second menu, at the same spot as the list menu.
   const [sortAnchor, setSortAnchor] = useState<HTMLElement | null>(null);
   // Same for the lists Move All Cards can send the cards to.
   const [moveAnchor, setMoveAnchor] = useState<HTMLElement | null>(null);
   const [moveAllCards] = useMutation(MoveAllCardsMutation);
+  const [movingToBoard, setMovingToBoard] = useState(false);
   const moveAllTo = (target: { id: string; title: string }) => {
     setMoveAnchor(null);
     run(
@@ -214,6 +225,17 @@ export const ListColumn = memo(function ListColumn({
             }
           />
         </Box>
+        {list.done && (
+          <Tooltip title="Done List: a weekly refresh leaves these cards behind">
+            <Box
+              role="img"
+              aria-label="Done List"
+              sx={{ display: "flex", mx: 0.25, color: "rgba(0,0,0,0.6)" }}
+            >
+              <TaskAltIcon fontSize="small" />
+            </Box>
+          </Tooltip>
+        )}
         {showCount && (
           <CardCount
             listTitle={list.title}
@@ -240,7 +262,7 @@ export const ListColumn = memo(function ListColumn({
           <ChevronRightIcon fontSize="small" sx={{ ml: 2, color: "text.secondary" }} />
         </MenuItem>
         <MenuItem
-          disabled={list.cards.length === 0 || otherLists.length === 0}
+          disabled={list.cards.length === 0}
           onClick={() => {
             setMoveAnchor(menuAnchor);
             setMenuAnchor(null);
@@ -278,6 +300,24 @@ export const ListColumn = memo(function ListColumn({
           }}
         >
           Export Cards
+        </MenuItem>
+        <Divider />
+        {/* Keeps the menu open, so the switch can be flipped back right away. */}
+        <MenuItem
+          role="menuitemcheckbox"
+          aria-checked={list.done}
+          onClick={() => run(setListDone({ variables: { id: list.id, done: !list.done } }))}
+        >
+          <ListItemText secondary="Cards here are finished">Done List</ListItemText>
+          <Switch
+            size="small"
+            edge="end"
+            checked={list.done}
+            tabIndex={-1}
+            // The menu item handles the click and carries the state for screen readers.
+            slotProps={{ input: { "aria-hidden": true } }}
+            sx={{ ml: 2, pointerEvents: "none" }}
+          />
         </MenuItem>
         <Divider />
         <MenuItem
@@ -370,7 +410,24 @@ export const ListColumn = memo(function ListColumn({
             {target.title}
           </MenuItem>
         ))}
+        {otherLists.length > 0 && <Divider />}
+        <MenuItem
+          onClick={() => {
+            setMoveAnchor(null);
+            setMovingToBoard(true);
+          }}
+        >
+          <DriveFileMoveOutlinedIcon fontSize="small" sx={{ mr: 1.5, color: "text.secondary" }} />
+          Another Board
+        </MenuItem>
       </Menu>
+      {movingToBoard && (
+        <MoveCardsDialog
+          fromBoardId={boardId}
+          cards={list.cards.map((c) => ({ ...c, listTitle: list.title }))}
+          onClose={() => setMovingToBoard(false)}
+        />
+      )}
       {importing && (
         <ImportCardsDialog list={list} boardTags={tags} onClose={() => setImporting(false)} />
       )}

@@ -22,6 +22,7 @@ import {
 } from "@/lib/assigned-sort";
 import { dueBucket } from "@/lib/due-buckets";
 import { formatDate } from "@/lib/format-date";
+import { weekRangeLabel } from "@/lib/weekly";
 import { HomeQuery } from "../operations";
 import { ActivityChart } from "./ActivityChart";
 import { BoardTiles, StarredTile, TileGrid, tileSx } from "./BoardTiles";
@@ -182,6 +183,8 @@ export function HomePage() {
               ...b,
               caption: [
                 ...(b.project ? [`${b.project.workspace.name} › ${b.project.name}`] : []),
+                // Every week of a weekly board has the same title; the dates tell them apart.
+                ...(b.weekOf ? [weekRangeLabel(b.weekOf)] : []),
                 `Updated ${formatDate(b.lastActivityAt)}`,
               ],
             }))}

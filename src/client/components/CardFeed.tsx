@@ -1,7 +1,9 @@
 "use client";
 
 import { useMutation, useQuery } from "@apollo/client/react";
+import EventRepeatIcon from "@mui/icons-material/EventRepeat";
 import SwapVertIcon from "@mui/icons-material/SwapVert";
+import Avatar from "@mui/material/Avatar";
 import Box from "@mui/material/Box";
 import Button from "@mui/material/Button";
 import CircularProgress from "@mui/material/CircularProgress";
@@ -373,16 +375,24 @@ const linkSx = {
 
 function ActivityItem({ group }: { group: ActivityFieldsFragment[] }) {
   const [activity] = group;
+  // The weekly refresh moves cards on its own; it has no person behind it.
+  const refresh = activity.kind === "CARRIED_OVER" && !activity.actor;
   return (
     <Box component="li" sx={{ display: "flex", gap: 1.5 }}>
       {/* Same column as comment avatars, a little smaller. */}
       <Box sx={{ width: 32, display: "flex", justifyContent: "center", flexShrink: 0 }}>
-        <PersonAvatar person={activity.actor} size={24} />
+        {refresh ? (
+          <Avatar alt="" sx={{ width: 24, height: 24, mt: 0.25, bgcolor: "grey.600" }}>
+            <EventRepeatIcon sx={{ fontSize: 16 }} />
+          </Avatar>
+        ) : (
+          <PersonAvatar person={activity.actor} size={24} />
+        )}
       </Box>
       <Box sx={{ minWidth: 0, flexGrow: 1, px: 1.5, py: 1, bgcolor: ACTIVITY_BG, borderRadius: 1 }}>
         <Typography variant="body2">
           <Box component="span" sx={{ fontWeight: 600 }}>
-            {personName(activity.actor)}
+            {refresh ? "Weekly Refresh" : personName(activity.actor)}
           </Box>{" "}
           {activityGroupText(group).map((part, i) => (
             <ActivityPart key={i} part={part} />

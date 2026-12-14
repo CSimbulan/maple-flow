@@ -1,4 +1,5 @@
 import {
+  BoardModel,
   CardModel,
   ListModel,
   type BoardDoc,
@@ -7,7 +8,13 @@ import {
   type UserDoc,
 } from "../db/models";
 import type { SchemaParts } from "./builder";
-import { boardAudienceIds, canManageBoard, isOrgMember, orgOfBoard } from "./permissions";
+import {
+  boardAudienceIds,
+  canManageBoard,
+  canOpenBoard,
+  isOrgMember,
+  orgOfBoard,
+} from "./permissions";
 import type { Context } from "./context";
 import { defaultListColor } from "../../lib/list-colors";
 import { DEFAULT_START_PAGE } from "../../lib/start-page";
@@ -35,6 +42,13 @@ export async function lastActivityAt(ctx: Context, board: BoardDoc): Promise<Dat
   return activity && activity > board.updatedAt ? activity : board.updatedAt;
 }
 
+/** Weeks newest first (by start day, then by when they were made). */
+function newestWeekFirst(a: BoardDoc, b: BoardDoc): number {
+  const [x, y] = [a.weekOf ?? "", b.weekOf ?? ""];
+  if (x !== y) return x < y ? 1 : -1;
+  return b.createdAt.getTime() - a.createdAt.getTime();
+}
+
 /** Users by id (ObjectIds or strings), skipping any that no longer exist. */
 async function loadUsers(ctx: Context, ids: { toString(): string }[]): Promise<UserDoc[]> {
   const users = await ctx.loaders.userById.loadMany(ids.map(String));
@@ -54,9 +68,11 @@ export function defineTypes({
   ListRef,
   CardRef,
   TagRef,
+  WeeklyRefreshRef,
   PriorityEnum,
   MoveCardPayloadRef,
   MoveCardsPayloadRef,
+  MoveCardsToBoardPayloadRef,
   RestoreCardPayloadRef,
   RestoreListPayloadRef,
   DeleteCardPayloadRef,
@@ -130,9 +146,47 @@ export function defineTypes({
       }),
       boards: t.field({
         type: [BoardRef],
-        description: "The project's boards, most recently updated first.",
-        resolve: (p, _args, ctx) => ctx.loaders.boardsByProject.load(p._id.toString()),
+        description:
+          "The project's boards, most recently updated first, leaving out past weeks of weekly " +
+          "boards and archived boards.",
+        resolve: async (p, _args, ctx) =>
+          (await ctx.loaders.boardsByProject.load(p._id.toString())).filter(
+            (b) => !b.endedAt && !b.archivedAt,
+          ),
       }),
+      pastWeekBoards: t.field({
+        type: [BoardRef],
+        description:
+          "Past weeks of the project's weekly boards that aren't archived, newest first.",
+        resolve: async (p, _args, ctx) =>
+          (await ctx.loaders.boardsByProject.load(p._id.toString()))
+            .filter((b) => b.endedAt && !b.archivedAt)
+            .sort(newestWeekFirst),
+      }),
+      archivedBoards: t.field({
+        type: [BoardRef],
+        description: "The project's archived boards, most recently archived first.",
+        resolve: async (p, _args, ctx) =>
+          (await ctx.loaders.boardsByProject.load(p._id.toString()))
+            .filter((b) => b.archivedAt)
+            .sort((a, b) => b.archivedAt!.getTime() - a.archivedAt!.getTime()),
+      }),
+      boardCount: t.int({
+        description: "Every board in the project, past weeks and archived boards included.",
+        resolve: async (p, _args, ctx) =>
+          (await ctx.loaders.boardsByProject.load(p._id.toString())).length,
+      }),
+    }),
+  });
+
+  builder.objectType(WeeklyRefreshRef, {
+    description: "How a board starts a new board every week.",
+    fields: (t) => ({
+      weekday: t.exposeInt("weekday", { description: "The start day: 0 = Sunday … 6 = Saturday." }),
+      timeZone: t.exposeString("timeZone", {
+        description: "IANA time zone; each week starts at 12:00 AM there.",
+      }),
+      nextRefreshAt: t.string({ resolve: (w) => w.nextRefreshAt.toISOString() }),
     }),
   });
 
@@ -210,6 +264,56 @@ export function defineTypes({
             .sort({ updatedAt: -1 })
             .lean<CardDoc[]>(),
       }),
+      weekly: t.field({
+        type: WeeklyRefreshRef,
+        nullable: true,
+        description: "Set when this board starts a new board every week (only this week's board).",
+        resolve: (b) => b.weekly ?? null,
+      }),
+      weekOf: t.string({
+        nullable: true,
+        description: "For a weekly board, the start day of its week (YYYY-MM-DD).",
+        resolve: (b) => b.weekOf ?? null,
+      }),
+      isPastWeek: t.boolean({
+        description: "Whether a newer week of this weekly board replaced it.",
+        resolve: (b) => !!b.endedAt,
+      }),
+      autoArchiveAt: t.string({
+        nullable: true,
+        description: "When this past week will be archived.",
+        resolve: (b) => b.autoArchiveAt?.toISOString() ?? null,
+      }),
+      archivedAt: t.string({
+        nullable: true,
+        resolve: (b) => b.archivedAt?.toISOString() ?? null,
+      }),
+      seriesWeeks: t.field({
+        type: [BoardRef],
+        description:
+          "Every week of this weekly board the viewer can open (this one included), newest " +
+          "first. Empty for other boards.",
+        resolve: async (b, _args, ctx) => {
+          if (!b.seriesId || !ctx.userId) return [];
+          const weeks = await BoardModel.find({ seriesId: b.seriesId }).lean<BoardDoc[]>();
+          const open = await Promise.all(weeks.map((w) => canOpenBoard(ctx, w, ctx.userId!)));
+          return weeks.filter((_, i) => open[i]).sort(newestWeekFirst);
+        },
+      }),
+      currentWeek: t.field({
+        type: BoardRef,
+        nullable: true,
+        description: "The newest week of this weekly board, if the viewer can open it.",
+        resolve: async (b, _args, ctx) => {
+          if (!b.seriesId || !ctx.userId) return null;
+          if (!b.endedAt) return b;
+          const current = await BoardModel.findOne({
+            seriesId: b.seriesId,
+            endedAt: null,
+          }).lean<BoardDoc>();
+          return current && (await canOpenBoard(ctx, current, ctx.userId)) ? current : null;
+        },
+      }),
     }),
   });
 
@@ -225,6 +329,10 @@ export function defineTypes({
       }),
       boardId: t.id({ resolve: (l) => l.boardId.toString() }),
       archived: t.exposeBoolean("archived"),
+      done: t.boolean({
+        description: "Whether cards here are finished: a weekly refresh leaves them behind.",
+        resolve: (l) => l.done ?? false,
+      }),
       cards: t.field({
         type: [CardRef],
         resolve: (l, _args, ctx) => ctx.loaders.cardsByList.load(l._id.toString()),
@@ -287,6 +395,15 @@ export function defineTypes({
   builder.objectType(MoveCardsPayloadRef, {
     fields: (t) => ({
       fromList: t.field({ type: ListRef, resolve: (p) => p.fromList }),
+      toList: t.field({ type: ListRef, resolve: (p) => p.toList }),
+      moved: t.int({ description: "How many cards moved.", resolve: (p) => p.moved }),
+    }),
+  });
+
+  builder.objectType(MoveCardsToBoardPayloadRef, {
+    fields: (t) => ({
+      fromBoard: t.field({ type: BoardRef, resolve: (p) => p.fromBoard }),
+      toBoard: t.field({ type: BoardRef, resolve: (p) => p.toBoard }),
       toList: t.field({ type: ListRef, resolve: (p) => p.toList }),
       moved: t.int({ description: "How many cards moved.", resolve: (p) => p.moved }),
     }),

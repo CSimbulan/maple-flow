@@ -10,6 +10,7 @@ import {
   type ProjectDoc,
   type TagDoc,
   type UserDoc,
+  type WeeklyDoc,
 } from "../db/models";
 import { CARD_SORTS } from "../../lib/card-sort";
 import { PRIORITIES, type Priority } from "../../lib/priority";
@@ -48,6 +49,7 @@ export function createBuilder() {
     ListRef: builder.objectRef<ListDoc>("List"),
     CardRef: builder.objectRef<CardDoc>("Card"),
     TagRef: builder.objectRef<TagDoc>("Tag"),
+    WeeklyRefreshRef: builder.objectRef<WeeklyDoc>("WeeklyRefresh"),
     PriorityEnum: builder.enumType("Priority", {
       description: "How urgent a card is, from HIGHEST to LOWEST.",
       values: PRIORITIES,
@@ -86,6 +88,12 @@ export function createBuilder() {
     MoveCardsPayloadRef: builder.objectRef<{ fromList: ListDoc; toList: ListDoc; moved: number }>(
       "MoveCardsPayload",
     ),
+    MoveCardsToBoardPayloadRef: builder.objectRef<{
+      fromBoard: BoardDoc;
+      toBoard: BoardDoc;
+      toList: ListDoc;
+      moved: number;
+    }>("MoveCardsToBoardPayload"),
     MoveCardPayloadRef: builder.objectRef<{
       card: CardDoc;
       fromList: ListDoc;

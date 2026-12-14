@@ -22,6 +22,8 @@ import {
   type UserDoc,
 } from "../db/models";
 import { createOrganization, joinDatesOf } from "../db/workspace";
+import { catchUpWeeks, weekIsDue } from "../db/weekly";
+import { isTimeZone } from "../../lib/weekly";
 import type { SchemaParts } from "./builder";
 import type { Context } from "./context";
 import { lastActivityAt } from "./types";
@@ -40,8 +42,8 @@ const name = z.string().trim().min(1, "Name can't be empty").max(100);
 const email = z.email().transform((e) => e.toLowerCase());
 
 /**
- * Every board the user can open: those in their workspaces' projects, plus boards they're a
- * guest on.
+ * Every board the user can open that isn't archived: those in their workspaces' projects, plus
+ * boards they're a guest on. Weekly boards are brought up to date first (see catchUpWeeks).
  */
 async function boardsViewerCanOpen(userId: string): Promise<BoardDoc[]> {
   const orgIds = (
@@ -54,10 +56,20 @@ async function boardsViewerCanOpen(userId: string): Promise<BoardDoc[]> {
       .select({ _id: 1 })
       .lean<{ _id: Types.ObjectId }[]>()
   ).map((p) => p._id);
-  return BoardModel.find({
-    $or: [{ projectId: { $in: projectIds } }, { memberIds: userId }],
-  }).lean<BoardDoc[]>();
+  const find = () =>
+    BoardModel.find({
+      $or: [{ projectId: { $in: projectIds } }, { memberIds: userId }],
+    }).lean<BoardDoc[]>();
+  const boards = await find();
+  const due = boards.filter((b) => weekIsDue(b)).map((b) => b._id);
+  if (due.length > 0 && (await catchUpWeeks({ _id: { $in: due } }))) {
+    return (await find()).filter((b) => !b.archivedAt);
+  }
+  return boards.filter((b) => !b.archivedAt);
 }
+
+/** Activity entries someone made: not the weekly refresh's (CARRIED_OVER, with no actor). */
+const BY_SOMEONE = { actorId: { $ne: null } };
 
 const MAX_ASSIGNED_CARDS = 50;
 
@@ -151,15 +163,6 @@ async function dailyCounts(
 /** A count argument kept between 1 and `max`. */
 const clamp = (n: number | null | undefined, fallback: number, max: number) =>
   Math.max(1, Math.min(n ?? fallback, max));
-
-function isTimeZone(timeZone: string): boolean {
-  try {
-    new Intl.DateTimeFormat("en", { timeZone });
-    return true;
-  } catch {
-    return false;
-  }
-}
 
 /** The last `n` calendar days in `timeZone` as YYYY-MM-DD, oldest first, ending today. */
 export function lastDays(n: number, timeZone: string, now = new Date()): string[] {
@@ -330,8 +333,11 @@ export function defineWorkspaceSchema({
     }),
   });
 
+  /** The project's boards that aren't archived (past weeks included). */
   const boardIdsOf = async (ctx: Context, project: ProjectDoc) =>
-    (await ctx.loaders.boardsByProject.load(project._id.toString())).map((b) => b._id);
+    (await ctx.loaders.boardsByProject.load(project._id.toString()))
+      .filter((b) => !b.archivedAt)
+      .map((b) => b._id);
   // openCardCount, dueCards and priorityCounts in one request share one lookup.
   const openCache = new WeakMap<Context, Map<string, Promise<CardDoc[]>>>();
   const openCardsOfProject = (ctx: Context, project: ProjectDoc) => {
@@ -386,7 +392,12 @@ export function defineWorkspaceSchema({
       },
       resolve: async (p, args, ctx) => {
         const onBoards = { boardId: { $in: await boardIdsOf(ctx, p) } };
-        return dailyCounts(onBoards, onBoards, clamp(args.days, 14, 60), args.timeZone);
+        return dailyCounts(
+          { ...onBoards, ...BY_SOMEONE },
+          onBoards,
+          clamp(args.days, 14, 60),
+          args.timeZone,
+        );
       },
     }),
     topContributors: t.field({
@@ -404,7 +415,7 @@ export function defineWorkspaceSchema({
         type Row = { _id: Types.ObjectId; count: number };
         const [activity, comments] = await Promise.all([
           ActivityModel.aggregate<Row>([
-            { $match: match },
+            { $match: { ...match, ...BY_SOMEONE } },
             {
               $group: { _id: { cardId: "$cardId", actorId: "$actorId", createdAt: "$createdAt" } },
             },
@@ -441,7 +452,7 @@ export function defineWorkspaceSchema({
         const onBoards = { boardId: { $in: await boardIdsOf(ctx, p) } };
         const [entries, comments] = await Promise.all([
           // A save can log several entries; fetch enough to fill `limit` items.
-          ActivityModel.find(onBoards)
+          ActivityModel.find({ ...onBoards, ...BY_SOMEONE })
             .sort({ createdAt: -1, _id: -1 })
             .limit(limit * 4)
             .lean<ActivityDoc[]>(),
@@ -561,12 +572,27 @@ export function defineWorkspaceSchema({
         );
       },
     }),
+    moveTargets: t.field({
+      type: [BoardRef],
+      description:
+        "Boards the viewer can move cards to: every board they can open, leaving out past " +
+        "weeks of weekly boards and archived boards.",
+      resolve: async (_root, _args, ctx) =>
+        (await boardsViewerCanOpen(requireUserId(ctx))).filter((b) => !b.endedAt),
+    }),
     sharedBoards: t.field({
       type: [BoardRef],
       description: "Boards the viewer was invited to as a guest, outside their workspaces.",
       resolve: async (_root, _args, ctx) => {
         const userId = requireUserId(ctx);
-        const boards = await BoardModel.find({ memberIds: userId, ownerId: { $ne: userId } })
+        await catchUpWeeks({ memberIds: new Types.ObjectId(userId) });
+        // This week's boards only: past weeks are reached from the board's week switcher.
+        const boards = await BoardModel.find({
+          memberIds: userId,
+          ownerId: { $ne: userId },
+          endedAt: null,
+          archivedAt: null,
+        })
           .sort({ updatedAt: -1 })
           .lean<BoardDoc[]>();
         const shared: BoardDoc[] = [];

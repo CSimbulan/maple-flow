@@ -1,5 +1,6 @@
 import type { ActivityFieldsFragment } from "@/gql/graphql";
 import { PRIORITY_LABELS, type Priority } from "@/lib/priority";
+import { weekRangeLabel } from "@/lib/weekly";
 
 /**
  * A piece of an activity sentence. `strong` pieces are names and values, shown in bold; a
@@ -122,6 +123,13 @@ export function activityText(a: Activity): TextPart[] {
       return [plain("archived this card")];
     case "RESTORED":
       return [plain("restored this card to "), strong(a.to ?? "a list")];
+    case "CARRIED_OVER":
+      // By the weekly refresh: from and to are the two weeks' start days.
+      return [
+        plain("carried this card over"),
+        ...(a.from ? [plain(" from "), strong(weekRangeLabel(a.from))] : []),
+        ...(a.to ? [plain(" to "), strong(weekRangeLabel(a.to))] : []),
+      ];
   }
 }
 

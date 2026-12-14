@@ -190,6 +190,28 @@ replaced by tags and are no longer read.
   that contains menus or dialogs: key events from portals bubble up the React tree to it and
   start a keyboard drag. The e2e test drags by the "Drag card …" grip.
 
+### Weekly refresh (`src/server/db/weekly.ts`, `src/lib/weekly.ts`)
+
+- A board's Weekly Refresh (board menu → `WeeklyRefreshDialog`) starts a new board every week at
+  12:00 AM on a chosen day, in the time zone of whoever turned it on. Settings live in
+  `board.weekly` on the **current week only**; every week shares `seriesId` and has `weekOf`
+  (its start day, YYYY-MM-DD). A past week has `endedAt` and `autoArchiveAt` (+30 days).
+- Lists marked Done (`list.done`, list menu → Done List) keep their cards; every other
+  unarchived card moves (same id, position and tags; its comments and activity are repointed)
+  to the matching list copy, with a `CARRIED_OVER` entry whose `actorId` is null. No Done list
+  means everything carries over. Dashboards' counts and feeds skip null-actor entries.
+- Nothing runs on a timer. `catchUpWeeks` runs lazily from the `board` query, the
+  `boardsByProject` loader, `boardsViewerCanOpen` (Home) and `sharedBoards`. `refreshBoard` is
+  crash-safe without transactions: an atomic claim (`weekly.refreshingAt`, stale after 2
+  minutes), the new board's id saved before it's created (`weekly.nextBoardId`), history
+  repointed before cards move. Start Next Week Now (`startNextWeek`) counts as the upcoming
+  refresh; missed weeks catch up with one board.
+- `archivedAt` is the only board-level archive: archived boards are left out of
+  `Project.boards`, Home, the sidebar counts and dashboard totals, listed in
+  `Project.archivedBoards` and restored with `restoreBoard` (never auto-archived again).
+  `Project.boards` also leaves out past weeks (`pastWeekBoards`); `boardCount` counts everything
+  (used by delete confirmations).
+
 ### Client data and rendering
 
 - Apollo lives in `AppFrame` with **one client per signed-in user** (`getApolloClient(userId)`).
@@ -203,6 +225,14 @@ replaced by tags and are no longer read.
   client (`src/lib/card-search.ts`). "Show on Board" scrolls to the card (`data-card-id`,
   `scrollIntoView`) and gives it `CARD_HIGHLIGHT_CLASS`, whose fading border and `boardTint`
   background are styled by the list (`cardHighlightSx`); `onAnimationEnd` clears it.
+- **Move to another board**: Move in the card dialog, and Move All Cards → Another Board in the
+  list menu, open `MoveCardsDialog` (boards from `moveTargets`: every board the viewer can open
+  except past weeks). The list defaults to the one named like the cards' list (any case), else
+  New List with that name. `moveCardsToBoard` takes `toListId`, or `toBoardId` + `newListTitle`
+  (the new list copies the source list's color and Done mark when the cards share one list). It
+  keeps card ids, puts them at the bottom of the list in board order, matches tags by name and adds missing ones to the other board, unassigns people
+  who can't open it, repoints comments and activity (`moveCardHistory`) and logs a `MOVED`
+  entry whose `from`/`to` read "Board › List".
 - **Import / Export Cards** (list menu): a JSON array of `{ title, description?, tags?,
 priority?, dueDate? }` (`src/lib/card-file.ts`, shared with the `importCards` mutation). Tags go
   by name; names the board lacks are skipped and the import preview says so. Export builds the

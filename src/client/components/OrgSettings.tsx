@@ -101,7 +101,8 @@ export function OrgSettings({ orgId }: { orgId: string }) {
   const org = data?.workspace;
   if (!org) return <NotFound what="workspace" />;
   const myId = me?.me?.id;
-  const boardCount = org.projects.reduce((n, p) => n + p.boards.length, 0);
+  // Every board, past weeks and archived ones included: deleting the workspace deletes them all.
+  const boardCount = org.projects.reduce((n, p) => n + p.boardCount, 0);
   const joinedAt = new Map(org.memberships.map((m) => [m.user.id, new Date(m.joinedAt)]));
   const otherMembers = org.members.filter((m) => m.id !== org.owner.id);
   const newOwner = otherMembers.find((m) => m.id === newOwnerId);

@@ -1,7 +1,7 @@
 import { graphql, type ExecutionResult } from "graphql";
 import { MongoMemoryServer } from "mongodb-memory-server";
 import mongoose from "mongoose";
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { connectDb } from "../src/server/db/connect";
 import {
   ActivityModel,
@@ -2072,5 +2072,581 @@ describe("moving a project to another workspace", () => {
       (await run(ann, `query ($p: ID!) { project(id: $p) { workspace { name } } }`, { p: project }))
         .project.workspace.name,
     ).toBe("Personal");
+  });
+});
+
+describe("weekly refresh", () => {
+  const TZ = "America/Toronto";
+  const MONDAY = 1;
+  // Midday Wednesday Dec 16, 2026 in Toronto; the week started Monday Dec 14.
+  const WEDNESDAY = "2026-12-16T17:00:00Z";
+  // 1 AM Monday Dec 21 in Toronto: the next week has started.
+  const NEXT_MONDAY = "2026-12-21T06:00:00Z";
+
+  const WEEKLY = /* GraphQL */ `
+    mutation ($b: ID!, $on: Boolean!, $d: Int, $tz: String) {
+      setWeeklyRefresh(boardId: $b, enabled: $on, weekday: $d, timeZone: $tz) {
+        weekOf
+        weekly {
+          weekday
+          timeZone
+          nextRefreshAt
+        }
+        lists {
+          title
+          done
+        }
+      }
+    }
+  `;
+  const WEEK = /* GraphQL */ `
+    query ($id: ID!) {
+      board(id: $id) {
+        id
+        title
+        background
+        weekOf
+        isPastWeek
+        autoArchiveAt
+        archivedAt
+        weekly {
+          nextRefreshAt
+        }
+        currentWeek {
+          id
+        }
+        seriesWeeks {
+          id
+        }
+        guests {
+          id
+        }
+        tags {
+          id
+        }
+        archivedCards {
+          title
+        }
+        lists {
+          id
+          title
+          done
+          cards {
+            id
+            title
+            position
+            tags {
+              id
+            }
+          }
+        }
+      }
+    }
+  `;
+  const PROJECT_WEEKS = /* GraphQL */ `
+    query ($p: ID!) {
+      project(id: $p) {
+        boards {
+          id
+          weekOf
+        }
+        pastWeekBoards {
+          id
+        }
+        archivedBoards {
+          id
+          archivedAt
+        }
+        boardCount
+      }
+    }
+  `;
+  const NEXT_WEEK = `mutation ($b: ID!) { startNextWeek(boardId: $b) { id weekOf weekly { nextRefreshAt } } }`;
+
+  const setTime = (iso: string) => vi.setSystemTime(new Date(iso));
+  const week = async (id: string, userId = ann) => (await run(userId, WEEK, { id })).board;
+  const listId = (board: { lists: { id: string; title: string }[] }, title: string) =>
+    board.lists.find((l) => l.title === title)!.id;
+  const titles = (board: { lists: { title: string; cards: { title: string }[] }[] }) =>
+    Object.fromEntries(board.lists.map((l) => [l.title, l.cards.map((c) => c.title)]));
+
+  /** A weekly board (refreshing Mondays in Toronto) in Ann's project. */
+  async function weeklyBoard() {
+    const project = await projectOf();
+    const board = await newBoard(ann, project);
+    await run(ann, WEEKLY, { b: board.id, on: true, d: MONDAY, tz: TZ });
+    return { project, board };
+  }
+
+  beforeEach(() => {
+    // Only Date: MongoDB's driver still needs real timers.
+    vi.useFakeTimers({ toFake: ["Date"] });
+    setTime(WEDNESDAY);
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it("dates the board, schedules the next week and keeps the Done list marked", async () => {
+    const board = await newBoard();
+    const on = (await run(ann, WEEKLY, { b: board.id, on: true, d: MONDAY, tz: TZ }))
+      .setWeeklyRefresh;
+    expect(on.weekOf).toBe("2026-12-14");
+    expect(on.weekly).toEqual({
+      weekday: MONDAY,
+      timeZone: TZ,
+      nextRefreshAt: "2026-12-21T05:00:00.000Z",
+    });
+    expect(on.lists).toEqual([
+      { title: "To do", done: false },
+      { title: "Doing", done: false },
+      { title: "Done", done: true },
+    ]);
+    expect(
+      await errorCode(run(ann, WEEKLY, { b: board.id, on: true, d: MONDAY, tz: "Mars/Base" })),
+    ).toBe("BAD_USER_INPUT");
+    expect(await errorCode(run(ann, WEEKLY, { b: board.id, on: true, d: 9, tz: TZ }))).toBe(
+      "BAD_USER_INPUT",
+    );
+  });
+
+  it("marks a list Done when turned on if none is: one named done, else the last", async () => {
+    const board = await newBoard();
+    const done = listId(board, "Done");
+    const SET_DONE = `mutation ($id: ID!, $done: Boolean!) { setListDone(id: $id, done: $done) { id } }`;
+    await run(ann, SET_DONE, { id: done, done: false });
+    await run(ann, `mutation ($id: ID!) { renameList(id: $id, title: "Shipped") { id } }`, {
+      id: done,
+    });
+    await run(ann, WEEKLY, { b: board.id, on: true, d: MONDAY, tz: TZ });
+    expect((await week(board.id)).lists.map((l: { done: boolean }) => l.done)).toEqual([
+      false,
+      false,
+      true,
+    ]);
+  });
+
+  it("moves unfinished cards to a new board on the start day and leaves Done cards", async () => {
+    const { project, board } = await weeklyBoard();
+    const before = await week(board.id);
+    const tag = before.tags[0].id;
+    await addCards(ann, listId(board, "To do"), ["Write", "Dropped"]);
+    await addCards(ann, listId(board, "Doing"), ["Review"]);
+    await addCards(ann, listId(board, "Done"), ["Shipped"]);
+    const write = await cardId(board.id, "Write");
+    await run(ann, `mutation ($id: ID!, $t: [ID!]) { updateCard(id: $id, tagIds: $t) { id } }`, {
+      id: write,
+      t: [tag],
+    });
+    await run(ann, `mutation ($c: ID!) { addComment(cardId: $c, text: "Halfway") { id } }`, {
+      c: write,
+    });
+    await run(ann, `mutation ($id: ID!) { archiveCard(id: $id) { id } }`, {
+      id: await cardId(board.id, "Dropped"),
+    });
+    await run(
+      ann,
+      `mutation ($b: ID!) { setBoardFavorite(boardId: $b, favorite: true) { me { id } } }`,
+      {
+        b: board.id,
+      },
+    );
+    await run(
+      ann,
+      `mutation ($b: ID!) { addBoardMember(boardId: $b, email: "bob@example.com") { id } }`,
+      {
+        b: board.id,
+      },
+    );
+    const writePosition = (await week(board.id)).lists[0].cards[0].position;
+
+    // Not yet: Sunday night in Toronto.
+    setTime("2026-12-21T04:59:00Z");
+    expect((await week(board.id)).isPastWeek).toBe(false);
+
+    setTime(NEXT_MONDAY);
+    const old = await week(board.id);
+    expect(old.isPastWeek).toBe(true);
+    expect(old.weekly).toBeNull();
+    expect(old.autoArchiveAt).toBe("2027-01-20T05:00:00.000Z");
+    expect(titles(old)).toEqual({ "To do": [], Doing: [], Done: ["Shipped"] });
+    expect(old.archivedCards.map((c: { title: string }) => c.title)).toEqual(["Dropped"]);
+
+    const next = await week(old.currentWeek.id);
+    expect(next.id).not.toBe(board.id);
+    expect(next).toMatchObject({
+      title: before.title,
+      background: before.background,
+      weekOf: "2026-12-21",
+      isPastWeek: false,
+      weekly: { nextRefreshAt: "2026-12-28T05:00:00.000Z" },
+      tags: before.tags,
+      guests: [{ id: bob }],
+    });
+    expect(next.lists.map((l: { title: string; done: boolean }) => [l.title, l.done])).toEqual([
+      ["To do", false],
+      ["Doing", false],
+      ["Done", true],
+    ]);
+    expect(titles(next)).toEqual({ "To do": ["Write"], Doing: ["Review"], Done: [] });
+    expect(next.lists[0].cards[0]).toMatchObject({
+      id: write,
+      position: writePosition,
+      tags: [{ id: tag }],
+    });
+    expect(next.seriesWeeks.map((w: { id: string }) => w.id)).toEqual([next.id, board.id]);
+
+    // The card brings its comments and history, plus a note that it was carried over.
+    const feed = (
+      await run(
+        ann,
+        `query ($id: ID!) { card(id: $id) { boardId comments { text } activity { kind actor { id } from to } } }`,
+        { id: write },
+      )
+    ).card;
+    expect(feed.boardId).toBe(next.id);
+    expect(feed.comments).toEqual([{ text: "Halfway" }]);
+    expect(feed.activity.at(-1)).toEqual({
+      kind: "CARRIED_OVER",
+      actor: null,
+      from: "2026-12-14",
+      to: "2026-12-21",
+    });
+
+    // Stars follow the current week; the project lists it, with the old one under past weeks.
+    const me = await run(ann, `{ me { favoriteBoards { id } } }`);
+    expect(me.me.favoriteBoards).toEqual([{ id: next.id }]);
+    const { project: p } = await run(ann, PROJECT_WEEKS, { p: project });
+    expect(p.boards).toEqual([{ id: next.id, weekOf: "2026-12-21" }]);
+    expect(p.pastWeekBoards).toEqual([{ id: board.id }]);
+    expect(p.boardCount).toBe(2);
+
+    // The weekly refresh isn't anyone's work on the dashboard.
+    const dash = await run(
+      ann,
+      `query ($p: ID!) { project(id: $p) { topContributors { count user { id } } recentActivity { activity { kind } } } }`,
+      { p: project },
+    );
+    expect(dash.project.topContributors).toEqual([
+      { count: expect.any(Number), user: { id: ann } },
+    ]);
+    expect(
+      dash.project.recentActivity.flatMap((i: { activity: { kind: string }[] | null }) =>
+        (i.activity ?? []).map((a) => a.kind),
+      ),
+    ).not.toContain("CARRIED_OVER");
+
+    // The past week is still editable.
+    await addCards(ann, listId(old, "Done"), ["Late note"]);
+    expect(titles(await week(board.id)).Done).toEqual(["Shipped", "Late note"]);
+  });
+
+  it("goes by the Done mark, not the name, and carries everything when there's none", async () => {
+    const { board } = await weeklyBoard();
+    const done = listId(board, "Done");
+    await addCards(ann, listId(board, "To do"), ["Open"]);
+    await addCards(ann, done, ["Finished"]);
+    await run(ann, `mutation ($id: ID!) { renameList(id: $id, title: "Shipped ✓") { id } }`, {
+      id: done,
+    });
+    setTime(NEXT_MONDAY);
+    const second = (await week(board.id)).currentWeek.id;
+    expect(titles(await week(second))).toEqual({ "To do": ["Open"], Doing: [], "Shipped ✓": [] });
+
+    // Unmarked: next week takes every card.
+    await addCards(ann, listId(await week(second), "Shipped ✓"), ["Also finished"]);
+    await run(ann, `mutation ($id: ID!) { setListDone(id: $id, done: false) { id } }`, {
+      id: listId(await week(second), "Shipped ✓"),
+    });
+    setTime("2026-12-28T06:00:00Z");
+    const third = (await week(second)).currentWeek.id;
+    expect(titles(await week(third))).toEqual({
+      "To do": ["Open"],
+      Doing: [],
+      "Shipped ✓": ["Also finished"],
+    });
+  });
+
+  it("starts the next week early, and that counts as its refresh", async () => {
+    const { project, board } = await weeklyBoard();
+    await addCards(ann, listId(board, "Doing"), ["Carry me"]);
+    const next = (await run(ann, NEXT_WEEK, { b: board.id })).startNextWeek;
+    expect(next.weekOf).toBe("2026-12-21");
+    expect(next.weekly.nextRefreshAt).toBe("2026-12-28T05:00:00.000Z");
+    expect(titles(await week(next.id)).Doing).toEqual(["Carry me"]);
+    expect((await week(board.id)).autoArchiveAt).toBe("2027-01-15T17:00:00.000Z");
+
+    // Monday comes and goes without another board.
+    setTime(NEXT_MONDAY);
+    const { project: p } = await run(ann, PROJECT_WEEKS, { p: project });
+    expect(p.boards.map((b: { id: string }) => b.id)).toEqual([next.id]);
+    expect(p.boardCount).toBe(2);
+
+    expect(await errorCode(run(ann, NEXT_WEEK, { b: (await newBoard()).id }))).toBe(
+      "BAD_USER_INPUT",
+    );
+  });
+
+  it("catches up missed weeks with one board, even with two requests at once", async () => {
+    const { project, board } = await weeklyBoard();
+    setTime("2027-01-08T15:00:00Z");
+    await Promise.all([
+      run(ann, PROJECT_WEEKS, { p: project }),
+      run(ann, PROJECT_WEEKS, { p: project }),
+      run(ann, WEEK, { id: board.id }),
+    ]);
+    expect(await BoardModel.countDocuments()).toBe(2);
+    const { project: p } = await run(ann, PROJECT_WEEKS, { p: project });
+    // The week we're in, not one per missed week.
+    expect(p.boards).toEqual([{ id: expect.any(String), weekOf: "2027-01-04" }]);
+    expect((await week(p.boards[0].id)).weekly.nextRefreshAt).toBe("2027-01-11T05:00:00.000Z");
+  });
+
+  it("archives a past week 30 days after it ended, and a restored one stays", async () => {
+    const { project, board } = await weeklyBoard();
+    setTime(NEXT_MONDAY);
+    await run(ann, PROJECT_WEEKS, { p: project });
+
+    setTime("2027-01-20T05:01:00Z");
+    const { project: p } = await run(ann, PROJECT_WEEKS, { p: project });
+    // Weeks kept refreshing meanwhile; the first one is the one whose 30 days are up.
+    expect(p.pastWeekBoards.map((b: { id: string }) => b.id)).not.toContain(board.id);
+    expect(p.archivedBoards).toEqual([{ id: board.id, archivedAt: "2027-01-20T05:00:00.000Z" }]);
+    // Hidden from Home, still openable from its link.
+    const home = await run(ann, `{ recentBoards { id } me { favoriteBoards { id } } }`);
+    expect(home.recentBoards.map((b: { id: string }) => b.id)).not.toContain(board.id);
+    expect((await week(board.id)).archivedAt).toBe("2027-01-20T05:00:00.000Z");
+
+    await run(ann, `mutation ($b: ID!) { restoreBoard(boardId: $b) { id } }`, { b: board.id });
+    setTime("2027-04-01T12:00:00Z");
+    const later = (await run(ann, PROJECT_WEEKS, { p: project })).project;
+    expect(later.pastWeekBoards.map((b: { id: string }) => b.id)).toContain(board.id);
+    expect(later.archivedBoards.map((b: { id: string }) => b.id)).not.toContain(board.id);
+  });
+
+  it("finishes a refresh that was cut off, with the board it had started", async () => {
+    const { project, board } = await weeklyBoard();
+    await addCards(ann, listId(board, "To do"), ["Pending"]);
+    setTime(NEXT_MONDAY);
+    // Another request claimed it a minute ago and stopped after picking the new board's id.
+    const nextId = new mongoose.Types.ObjectId();
+    await BoardModel.updateOne(
+      { _id: board.id },
+      {
+        $set: {
+          "weekly.refreshingAt": new Date("2026-12-21T05:59:00Z"),
+          "weekly.nextBoardId": nextId,
+        },
+      },
+    );
+    expect((await run(ann, PROJECT_WEEKS, { p: project })).project.boardCount).toBe(1);
+
+    // Two minutes on, the claim is stale and the refresh runs again.
+    setTime("2026-12-21T06:02:00Z");
+    const { project: p } = await run(ann, PROJECT_WEEKS, { p: project });
+    expect(p.boards).toEqual([{ id: nextId.toString(), weekOf: "2026-12-21" }]);
+    expect(titles(await week(nextId.toString()))["To do"]).toEqual(["Pending"]);
+  });
+
+  it("stops when turned off, and only this week's board can turn it on", async () => {
+    const { project, board } = await weeklyBoard();
+    const off = (await run(ann, WEEKLY, { b: board.id, on: false })).setWeeklyRefresh;
+    expect(off).toMatchObject({ weekly: null, weekOf: null });
+    setTime(NEXT_MONDAY);
+    expect((await run(ann, PROJECT_WEEKS, { p: project })).project.boardCount).toBe(1);
+
+    await run(ann, WEEKLY, { b: board.id, on: true, d: MONDAY, tz: TZ });
+    setTime("2026-12-28T06:00:00Z");
+    await week(board.id);
+    expect(await errorCode(run(ann, WEEKLY, { b: board.id, on: true, d: 2, tz: TZ }))).toBe(
+      "BAD_USER_INPUT",
+    );
+    // Someone outside the board can't change it.
+    expect(await errorCode(run(bob, WEEKLY, { b: board.id, on: false }))).toBe("NOT_FOUND");
+  });
+});
+
+describe("moving cards to another board", () => {
+  const MOVE = /* GraphQL */ `
+    mutation ($ids: [ID!]!, $to: ID!) {
+      moveCardsToBoard(cardIds: $ids, toListId: $to) {
+        moved
+        fromBoard {
+          id
+        }
+        toBoard {
+          tags {
+            id
+            name
+          }
+        }
+        toList {
+          cards {
+            title
+          }
+        }
+      }
+    }
+  `;
+  const CARD = /* GraphQL */ `
+    query ($id: ID!) {
+      card(id: $id) {
+        boardId
+        tags {
+          id
+          name
+        }
+        assignees {
+          id
+        }
+        comments {
+          text
+        }
+        activity {
+          kind
+          from
+          to
+        }
+      }
+    }
+  `;
+  const listOf = (board: { lists: { id: string; title: string }[] }, title: string) =>
+    board.lists.find((l) => l.title === title)!.id;
+
+  async function twoBoards() {
+    const project = await projectOf();
+    const from = await newBoard(ann, project);
+    const to = await newBoard(ann, project);
+    await run(ann, `mutation ($id: ID!) { updateBoard(id: $id, title: "Website") { id } }`, {
+      id: to.id,
+    });
+    return { from, to };
+  }
+
+  it("moves cards with their history, matching tags by name and adding missing ones", async () => {
+    const { from, to } = await twoBoards();
+    await addCards(ann, listOf(from, "To do"), ["One", "Three"]);
+    await addCards(ann, listOf(from, "Doing"), ["Two"]);
+    await addCards(ann, listOf(to, "Doing"), ["Existing"]);
+    const one = await cardId(from.id, "One");
+    const tags = (
+      await run(
+        ann,
+        `mutation ($b: ID!) { createTag(boardId: $b, name: "Urgent", color: "#c62828") { tags { id name } } }`,
+        { b: from.id },
+      )
+    ).createTag.tags as { id: string; name: string }[];
+    const tagId = (name: string) => tags.find((t) => t.name === name)!.id;
+    // Bob is a guest on this board only.
+    await run(
+      ann,
+      `mutation ($b: ID!) { addBoardMember(boardId: $b, email: "bob@example.com") { id } }`,
+      { b: from.id },
+    );
+    await run(
+      ann,
+      `mutation ($id: ID!, $t: [ID!], $a: [ID!]) { updateCard(id: $id, tagIds: $t, assigneeIds: $a) { id } }`,
+      { id: one, t: [tagId("Bug"), tagId("Urgent")], a: [ann, bob] },
+    );
+    await run(ann, `mutation ($c: ID!) { addComment(cardId: $c, text: "Context") { id } }`, {
+      c: one,
+    });
+
+    const ids = [await cardId(from.id, "Two"), one, await cardId(from.id, "Three")];
+    const moved = (await run(ann, MOVE, { ids, to: listOf(to, "Doing") })).moveCardsToBoard;
+    expect(moved.moved).toBe(3);
+    // At the bottom, in the order they had on their board: by list, then within the list.
+    expect(moved.toList.cards.map((c: { title: string }) => c.title)).toEqual([
+      "Existing",
+      "One",
+      "Three",
+      "Two",
+    ]);
+    expect(await cardTitles(from.id)).toEqual({ "To do": [], Doing: [], Done: [] });
+
+    const toTags = moved.toBoard.tags as { id: string; name: string }[];
+    expect(toTags.filter((t) => t.name === "Urgent")).toHaveLength(1);
+    const card = (await run(ann, CARD, { id: one })).card;
+    expect(card.boardId).toBe(to.id);
+    expect(card.tags.map((t: { id: string }) => t.id)).toEqual(
+      ["Bug", "Urgent"].map((n) => toTags.find((t) => t.name === n)!.id),
+    );
+    expect(card.assignees).toEqual([{ id: ann }]);
+    expect(card.comments).toEqual([{ text: "Context" }]);
+    expect(card.activity.at(-1)).toEqual({
+      kind: "MOVED",
+      from: "Launch › To do",
+      to: "Website › Doing",
+    });
+  });
+
+  it("adds a new list with the old one's color and Done mark", async () => {
+    const { from, to } = await twoBoards();
+    await addCards(ann, listOf(from, "Done"), ["Shipped", "Closed"]);
+    const ids = [await cardId(from.id, "Shipped"), await cardId(from.id, "Closed")];
+    const NEW = /* GraphQL */ `
+      mutation ($ids: [ID!]!, $b: ID, $t: String) {
+        moveCardsToBoard(cardIds: $ids, toBoardId: $b, newListTitle: $t) {
+          toBoard {
+            lists {
+              title
+              color
+              done
+              cards {
+                title
+              }
+            }
+          }
+        }
+      }
+    `;
+    expect(await errorCode(run(ann, NEW, { ids, b: to.id, t: "  " }))).toBe("BAD_USER_INPUT");
+    expect(await errorCode(run(ann, NEW, { ids, b: to.id }))).toBe("BAD_USER_INPUT");
+    const lists = (await run(ann, NEW, { ids, b: to.id, t: "Finished" })).moveCardsToBoard.toBoard
+      .lists;
+    const fromLists = (
+      await run(ann, `query ($id: ID!) { board(id: $id) { lists { title color } } }`, {
+        id: from.id,
+      })
+    ).board.lists as { title: string; color: string }[];
+    const done = fromLists.find((l) => l.title === "Done")!;
+    expect(lists.at(-1)).toEqual({
+      title: "Finished",
+      color: done.color,
+      done: true,
+      cards: [{ title: "Shipped" }, { title: "Closed" }],
+    });
+    expect(lists).toHaveLength(4);
+  });
+
+  it("refuses the same board, mixed boards and boards the mover can't open", async () => {
+    const { from, to } = await twoBoards();
+    await addCards(ann, listOf(from, "To do"), ["Mine"]);
+    await addCards(ann, listOf(to, "To do"), ["Other"]);
+    const mine = await cardId(from.id, "Mine");
+    const other = await cardId(to.id, "Other");
+    const code = (userId: string, ids: string[], list: string) =>
+      errorCode(run(userId, MOVE, { ids, to: list }));
+    expect(await code(ann, [mine], listOf(from, "Done"))).toBe("BAD_USER_INPUT");
+    expect(await code(ann, [mine, other], listOf(to, "Done"))).toBe("BAD_USER_INPUT");
+    expect(await code(ann, [], listOf(to, "Done"))).toBe("BAD_USER_INPUT");
+    // Bob can open neither board.
+    expect(await code(bob, [mine], listOf(to, "Done"))).toBe("NOT_FOUND");
+    // Nor can Ann send cards to Bob's board.
+    const bobs = await newBoard(bob);
+    expect(await code(ann, [mine], listOf(bobs, "To do"))).toBe("NOT_FOUND");
+    // Archived cards stay put.
+    await run(ann, `mutation ($id: ID!) { archiveCard(id: $id) { id } }`, { id: mine });
+    expect(await code(ann, [mine], listOf(to, "Done"))).toBe("NOT_FOUND");
+  });
+
+  it("offers every board the viewer can open except past weeks", async () => {
+    const { from, to } = await twoBoards();
+    const bobs = await newBoard(bob);
+    const targets = (await run(ann, `{ moveTargets { id } }`)).moveTargets.map(
+      (b: { id: string }) => b.id,
+    );
+    expect(targets).toEqual(expect.arrayContaining([from.id, to.id]));
+    expect(targets).not.toContain(bobs.id);
   });
 });
