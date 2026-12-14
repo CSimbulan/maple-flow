@@ -75,6 +75,7 @@ export function defineTypes({
   MoveCardsToBoardPayloadRef,
   RestoreCardPayloadRef,
   RestoreListPayloadRef,
+  ImportCardsPayloadRef,
   DeleteCardPayloadRef,
   DeleteListPayloadRef,
 }: SchemaParts) {
@@ -435,6 +436,17 @@ export function defineTypes({
     fields: (t) => ({
       list: t.field({ type: ListRef, resolve: (p) => p.list }),
       board: t.field({ type: BoardRef, resolve: (p) => p.board }),
+    }),
+  });
+
+  builder.objectType(ImportCardsPayloadRef, {
+    fields: (t) => ({
+      list: t.field({ type: ListRef, resolve: (p) => p.list }),
+      board: t.field({
+        type: BoardRef,
+        description: "The list's board, with any tags the import added.",
+        resolve: (p) => p.board,
+      }),
     }),
   });
 

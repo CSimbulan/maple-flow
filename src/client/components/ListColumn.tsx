@@ -102,7 +102,7 @@ export const ListColumn = memo(function ListColumn({
   /** All of the board's lists, in board order (this one is left out for Move All Cards). */
   lists: { id: string; title: string; color: string }[];
   /** The board's tags, which Import Cards matches the file's tag names against. */
-  tags: readonly { name: string }[];
+  tags: readonly { name: string; color: string }[];
   cardIds: string[];
   cardsById: Map<string, BoardCard>;
   /** The board's color, for the line under each card's title. */

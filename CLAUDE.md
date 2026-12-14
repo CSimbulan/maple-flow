@@ -277,8 +277,11 @@ replaced by tags and are no longer read.
   entry whose `from`/`to` read "Board › List".
 - **Import / Export Cards** (list menu): a JSON array of `{ title, description?, tags?,
 priority?, dueDate? }` (`src/lib/card-file.ts`, shared with the `importCards` mutation). Tags go
-  by name; names the board lacks are skipped and the import preview says so. Export builds the
-  file in the browser; import adds at most 200 cards to the bottom of the list.
+  by name, written as `{ name, color }` (a bare name also works, as in older files). Names the
+  board lacks are added to it (`newTagsFor`): in the file's color, else `nextTagColor` (first
+  palette color the board isn't using, then the least used); past `MAX_TAGS` they're skipped. The
+  import preview shows both, and `importCards` returns the list and the board (for its tags).
+  Export builds the file in the browser; import adds at most 200 cards to the bottom of the list.
 - Codegen uses the client preset with fragment masking off; import typed documents from
   `src/client/operations.ts`.
 - Brand colors are in `src/brand.ts`; every color behind white text keeps ≥4.5:1 contrast.

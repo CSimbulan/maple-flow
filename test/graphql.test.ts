@@ -13,6 +13,7 @@ import {
   UserModel,
 } from "../src/server/db/models";
 import { ensureWorkspace, startPath } from "../src/server/db/workspace";
+import { DEFAULT_TAGS, MAX_TAGS } from "../src/lib/tags";
 import { createContext } from "../src/server/graphql/context";
 import { schema } from "../src/server/graphql/schema";
 
@@ -1453,7 +1454,8 @@ describe("moving all cards", () => {
 describe("importing cards", () => {
   const IMPORT = `mutation ($l: ID!, $cards: [ImportCardInput!]!) {
     importCards(listId: $l, cards: $cards) {
-      cards { title description priority dueDate tags { name } }
+      list { cards { title description priority dueDate tags { name color } } }
+      board { tags { name color } }
     }
   }`;
 
@@ -1467,29 +1469,89 @@ describe("importing cards", () => {
         {
           title: "  Fix login ",
           description: "Steps…",
-          tags: ["bug", "Not On This Board", "BUG"],
+          tags: [{ name: "bug", color: "#000000" }, { name: "BUG" }],
           priority: "HIGH",
           dueDate: "2026-12-01",
         },
         { title: "Plain card" },
       ],
     });
-    expect(importCards.cards).toEqual([
+    expect(importCards.list.cards).toEqual([
       { title: "Already here", description: "", priority: null, dueDate: null, tags: [] },
       {
         title: "Fix login",
         description: "Steps…",
         priority: "HIGH",
         dueDate: "2026-12-01T00:00:00.000Z",
-        tags: [{ name: "Bug" }],
+        // The board's Bug keeps its own color.
+        tags: [{ name: "Bug", color: "#c62828" }],
       },
       { title: "Plain card", description: "", priority: null, dueDate: null, tags: [] },
     ]);
+    expect(importCards.board.tags).toHaveLength(DEFAULT_TAGS.length);
 
     const FEED = `query ($id: ID!) { card(id: $id) { activity { kind to } } }`;
     const activity = (await run(ann, FEED, { id: await cardId(board.id, "Fix login") })).card
       .activity;
     expect(activity[0]).toEqual({ kind: "CREATED", to: "To do" });
+  });
+
+  it("adds the tags the board doesn't have, in the file's color or the next unused one", async () => {
+    const board = await newBoard();
+    const [todo] = board.lists;
+    const { importCards } = await run(ann, IMPORT, {
+      l: todo.id,
+      cards: [
+        { title: "A", tags: [{ name: "Urgent" }, { name: "Bug" }] },
+        { title: "B", tags: [{ name: "urgent" }, { name: "Idea", color: "#1565C0" }] },
+      ],
+    });
+    // A new board's default tags use every palette color but black.
+    const added = [
+      { name: "Urgent", color: "#000000" },
+      { name: "Idea", color: "#1565c0" },
+    ];
+    expect(importCards.board.tags.slice(DEFAULT_TAGS.length)).toEqual(added);
+    expect(importCards.list.cards.map((c: { tags: unknown[] }) => c.tags)).toEqual([
+      [{ name: "Bug", color: "#c62828" }, added[0]],
+      added,
+    ]);
+    const stored = (await BoardModel.findById(board.id).lean())!.tags!;
+    expect(stored.map((t) => t.name)).toEqual([
+      ...DEFAULT_TAGS.map((t) => t.name),
+      "Urgent",
+      "Idea",
+    ]);
+
+    // The activity log names the new tags too.
+    const FEED = `query ($id: ID!) { card(id: $id) { activity { kind added } } }`;
+    const activity = (await run(ann, FEED, { id: await cardId(board.id, "B") })).card.activity;
+    expect(activity).toContainEqual({ kind: "TAGS", added: ["Urgent", "Idea"] });
+
+    // Importing again finds them instead of adding them twice.
+    const again = await run(ann, IMPORT, {
+      l: todo.id,
+      cards: [{ title: "C", tags: [{ name: "IDEA", color: "#ff9800" }] }],
+    });
+    expect(again.importCards.board.tags).toHaveLength(DEFAULT_TAGS.length + 2);
+    expect(again.importCards.list.cards[2].tags).toEqual([added[1]]);
+  });
+
+  it("skips new tags once the board has as many as it can", async () => {
+    const board = await newBoard();
+    const [todo] = board.lists;
+    const filler = Array.from({ length: MAX_TAGS - DEFAULT_TAGS.length - 1 }, (_, i) => ({
+      _id: new mongoose.Types.ObjectId(),
+      name: `Tag ${i}`,
+      color: "#9e9e9e",
+    }));
+    await BoardModel.updateOne({ _id: board.id }, { $push: { tags: { $each: filler } } });
+    const { importCards } = await run(ann, IMPORT, {
+      l: todo.id,
+      cards: [{ title: "A", tags: [{ name: "One" }, { name: "Two" }] }],
+    });
+    expect(importCards.board.tags).toHaveLength(MAX_TAGS);
+    expect(importCards.list.cards[0].tags.map((t: { name: string }) => t.name)).toEqual(["One"]);
   });
 
   it("rejects bad files and people who can't open the board", async () => {

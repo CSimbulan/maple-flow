@@ -1,5 +1,19 @@
 import { describe, expect, it } from "vitest";
-import { DEFAULT_TAGS, TAG_COLORS, tagTextColor } from "./tags";
+import { DEFAULT_TAGS, TAG_COLORS, nextTagColor, tagTextColor } from "./tags";
+
+describe("nextTagColor", () => {
+  it("takes the first palette color nothing uses yet", () => {
+    expect(nextTagColor([])).toBe("#c62828");
+    expect(nextTagColor(["#C62828", "#ff9800", "#123456"])).toBe("#ffeb3b");
+  });
+
+  it("once every color is used, takes the least used one", () => {
+    expect(nextTagColor([...TAG_COLORS])).toBe("#c62828");
+    expect(nextTagColor([...TAG_COLORS, "#c62828", "#ff9800"])).toBe("#ffeb3b");
+    // A board with the default tags has used all but black.
+    expect(nextTagColor(DEFAULT_TAGS.map((t) => t.color))).toBe("#000000");
+  });
+});
 
 describe("tagTextColor", () => {
   it("uses white only where it reaches 4.5:1, black otherwise", () => {

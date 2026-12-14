@@ -466,9 +466,17 @@ export const CreateCardMutation = graphql(`
 export const ImportCardsMutation = graphql(`
   mutation ImportCards($listId: ID!, $cards: [ImportCardInput!]!) {
     importCards(listId: $listId, cards: $cards) {
-      id
-      cards {
-        ...CardFields
+      list {
+        id
+        cards {
+          ...CardFields
+        }
+      }
+      board {
+        id
+        tags {
+          ...TagFields
+        }
       }
     }
   }

@@ -107,6 +107,9 @@ export function createBuilder() {
     RestoreListPayloadRef: builder.objectRef<{ list: ListDoc; board: BoardDoc }>(
       "RestoreListPayload",
     ),
+    ImportCardsPayloadRef: builder.objectRef<{ list: ListDoc; board: BoardDoc }>(
+      "ImportCardsPayload",
+    ),
     DeleteCardPayloadRef: builder.objectRef<{ deletedId: string; list: ListDoc; board: BoardDoc }>(
       "DeleteCardPayload",
     ),

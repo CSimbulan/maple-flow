@@ -11,10 +11,12 @@ import DialogContent from "@mui/material/DialogContent";
 import DialogTitle from "@mui/material/DialogTitle";
 import Typography from "@mui/material/Typography";
 import { useRef, useState } from "react";
-import { parseCardFile, type CardFileCard } from "@/lib/card-file";
+import { newTagsFor, parseCardFile, type CardFileCard } from "@/lib/card-file";
+import { MAX_TAGS } from "@/lib/tags";
 import { blueContainedSx, blueOutlinedSx } from "../buttons";
 import { errorMessage, useNotify } from "../notify";
 import { ImportCardsMutation } from "../operations";
+import { TagChip } from "./TagChip";
 
 /** How many of the file's card titles the preview lists before "and N more". */
 const PREVIEW = 8;
@@ -29,8 +31,8 @@ export function ImportCardsDialog({
   onClose,
 }: {
   list: { id: string; title: string };
-  /** The board's tags: names in the file that aren't among them are skipped. */
-  boardTags: readonly { name: string }[];
+  /** The board's tags: names in the file that aren't among them are added to the board. */
+  boardTags: readonly { name: string; color: string }[];
   onClose: () => void;
 }) {
   const notify = useNotify();
@@ -52,15 +54,8 @@ export function ImportCardsDialog({
     else setFile({ name: picked.name, cards: result.cards });
   }
 
-  // Tag names in the file that this board doesn't have (matched like the server: any case).
-  const known = new Set(boardTags.map((t) => t.name.trim().toLowerCase()));
-  const unknownTags = [
-    ...new Set(
-      (file?.cards ?? [])
-        .flatMap((c) => c.tags ?? [])
-        .filter((name) => !known.has(name.trim().toLowerCase())),
-    ),
-  ];
+  // Tags in the file that this board doesn't have, worked out like the server does.
+  const { added: newTags, skipped: skippedTags } = newTagsFor(boardTags, file?.cards ?? []);
 
   async function save() {
     if (!file) return;
@@ -127,13 +122,25 @@ export function ImportCardsDialog({
                 and {count - PREVIEW} more
               </Typography>
             )}
-            {unknownTags.length > 0 && (
+            {newTags.length > 0 && (
               <Alert severity="info" sx={{ mt: 1.5 }}>
-                This board has no {unknownTags.length === 1 ? "tag" : "tags"} named{" "}
-                {unknownTags.map((t) => `“${t}”`).join(", ")}, so{" "}
-                {unknownTags.length === 1 ? "it's" : "they're"} skipped. Add{" "}
-                {unknownTags.length === 1 ? "it" : "them"} with Edit Tags first to keep{" "}
-                {unknownTags.length === 1 ? "it" : "them"}.
+                {newTags.length === 1
+                  ? "This board doesn't have this tag yet, so the import adds it:"
+                  : "This board doesn't have these tags yet, so the import adds them:"}
+                <Box sx={{ display: "flex", flexWrap: "wrap", gap: 0.5, my: 1 }}>
+                  {newTags.map((tag) => (
+                    <TagChip key={tag.name} tag={tag} />
+                  ))}
+                </Box>
+                You can change {newTags.length === 1 ? "its color" : "their colors"} later with Edit
+                Tags.
+              </Alert>
+            )}
+            {skippedTags.length > 0 && (
+              <Alert severity="warning" sx={{ mt: 1.5 }}>
+                A board can have up to {MAX_TAGS} tags, so{" "}
+                {skippedTags.map((t) => `“${t}”`).join(", ")}{" "}
+                {skippedTags.length === 1 ? "is" : "are"} skipped.
               </Alert>
             )}
           </Box>

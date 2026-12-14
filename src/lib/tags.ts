@@ -19,6 +19,25 @@ export const TAG_COLORS = [
   "#000000", // black
 ] as const;
 
+/** The most tags a board can have. */
+export const MAX_TAGS = 50;
+
+/**
+ * A color for a new tag: the first palette color no tag uses yet, or once every one is taken, the
+ * one the fewest tags use (palette order breaks ties), so new tags keep spreading out.
+ */
+export function nextTagColor(usedColors: readonly string[]): string {
+  const uses = new Map<string, number>(TAG_COLORS.map((c) => [c, 0]));
+  for (const color of usedColors) {
+    const key = color.toLowerCase();
+    const n = uses.get(key);
+    if (n !== undefined) uses.set(key, n + 1);
+  }
+  let best: string = TAG_COLORS[0];
+  for (const color of TAG_COLORS) if (uses.get(color)! < uses.get(best)!) best = color;
+  return best;
+}
+
 /** Tags every new board starts with, for software projects. Board templates will bring their own. */
 export const DEFAULT_TAGS: readonly { name: string; color: string }[] = [
   { name: "New Feature", color: "#2e7d32" },

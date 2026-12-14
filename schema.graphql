@@ -226,9 +226,21 @@ input ImportCardInput {
   dueDate: String
   priority: Priority
 
-  """Tag names; ones the board doesn't have are skipped."""
-  tags: [String!]
+  """Tags by name; the board gets the ones it doesn't have."""
+  tags: [ImportTagInput!]
   title: String!
+}
+
+type ImportCardsPayload {
+  """The list's board, with any tags the import added."""
+  board: Board!
+  list: List!
+}
+
+input ImportTagInput {
+  """Hex color for the tag if the board doesn't have it yet."""
+  color: String
+  name: String!
 }
 
 type List {
@@ -333,9 +345,9 @@ type Mutation {
   deleteWorkspace(id: ID!): ID!
 
   """
-  Add cards from an imported file at the bottom of a list, in the file's order. Tags match the board's by name; other names are skipped.
+  Add cards from an imported file at the bottom of a list, in the file's order. Tags match the board's by name; the board gets the names it doesn't have (while there's room), in the file's color or the next unused one.
   """
-  importCards(cards: [ImportCardInput!]!, listId: ID!): List!
+  importCards(cards: [ImportCardInput!]!, listId: ID!): ImportCardsPayload!
 
   """
   Move every active card in a list to the bottom of another list on the same board, keeping their order. Each card's activity records the move.

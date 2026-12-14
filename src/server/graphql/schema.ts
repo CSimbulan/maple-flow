@@ -5,8 +5,8 @@ import { defaultListColor } from "../../lib/list-colors";
 import { initialPositions, insertIndex, planInsert, positionsAfter } from "../../lib/position";
 import { sortCards, type SortableCard } from "../../lib/card-sort";
 import { PRIORITIES } from "../../lib/priority";
-import { DEFAULT_TAGS, sameTagName } from "../../lib/tags";
-import { cardFileSchema, normalizeCards } from "../../lib/card-file";
+import { DEFAULT_TAGS, MAX_TAGS, sameTagName } from "../../lib/tags";
+import { cardFileSchema, newTagsFor, normalizeCards } from "../../lib/card-file";
 import {
   DEFAULT_WEEKDAY,
   guessDoneList,
@@ -55,7 +55,6 @@ const listColor = z.string().regex(/^#[0-9a-fA-F]{6}$/, "Color must be a hex col
 const description = z.string().max(10_000);
 const tagName = z.string().trim().min(1, "Tag name can't be empty").max(40);
 const tagColor = z.string().regex(/^#[0-9a-fA-F]{6}$/, "Color must be a hex color");
-const MAX_TAGS = 50;
 /** The most cards moveCardsToBoard takes at once (a full list, with room to spare). */
 const MAX_MOVED_CARDS = 500;
 const dueDate = z.union([z.iso.date(), z.iso.datetime({ offset: true })]).nullable();
@@ -211,6 +210,7 @@ export function buildSchema() {
     MoveCardsToBoardPayloadRef,
     RestoreCardPayloadRef,
     RestoreListPayloadRef,
+    ImportCardsPayloadRef,
     DeleteCardPayloadRef,
     DeleteListPayloadRef,
     PriorityEnum,
@@ -221,11 +221,20 @@ export function buildSchema() {
   defineCommentSchema(parts);
 
   // One card of an imported file (see src/lib/card-file.ts).
+  const ImportTagInput = builder.inputType("ImportTagInput", {
+    fields: (t) => ({
+      name: t.string({ required: true }),
+      color: t.string({ description: "Hex color for the tag if the board doesn't have it yet." }),
+    }),
+  });
   const ImportCardInput = builder.inputType("ImportCardInput", {
     fields: (t) => ({
       title: t.string({ required: true }),
       description: t.string(),
-      tags: t.stringList({ description: "Tag names; ones the board doesn't have are skipped." }),
+      tags: t.field({
+        type: [ImportTagInput],
+        description: "Tags by name; the board gets the ones it doesn't have.",
+      }),
       priority: t.field({ type: PriorityEnum }),
       dueDate: t.string({ description: "A calendar date, YYYY-MM-DD." }),
     }),
@@ -721,10 +730,11 @@ export function buildSchema() {
         },
       }),
       importCards: t.field({
-        type: ListRef,
+        type: ImportCardsPayloadRef,
         description:
           "Add cards from an imported file at the bottom of a list, in the file's order. Tags " +
-          "match the board's by name; other names are skipped.",
+          "match the board's by name; the board gets the names it doesn't have (while there's " +
+          "room), in the file's color or the next unused one.",
         args: {
           listId: t.arg.id({ required: true }),
           cards: t.arg({ type: [ImportCardInput], required: true }),
@@ -733,14 +743,25 @@ export function buildSchema() {
           const list = await requireList(ctx, args.listId);
           const cards = normalizeCards(parse(cardFileSchema, args.cards));
           const board = (await ctx.loaders.boardById.load(list.boardId.toString()))!;
-          const tags = await tagsOf(board);
+          const tags = [...(await tagsOf(board))];
+          const addedTags: TagDoc[] = newTagsFor(tags, cards).added.map((tag) => ({
+            _id: new Types.ObjectId(),
+            ...tag,
+          }));
+          if (addedTags.length > 0) {
+            await BoardModel.updateOne(
+              { _id: board._id },
+              { $push: { tags: { $each: addedTags } } },
+            );
+            tags.push(...addedTags);
+          }
           const last = await CardModel.findOne({ listId: list._id, archived: false })
             .sort({ position: -1 })
             .select({ position: 1 })
             .lean<{ position: string }>();
           const positions = positionsAfter(last?.position ?? null, cards.length);
           const docs = cards.map((c, i) => {
-            const tagIds = (c.tags ?? []).flatMap((name) => {
+            const tagIds = (c.tags ?? []).flatMap(({ name }) => {
               const tag = tags.find((t) => sameTagName(t.name, name));
               return tag ? [tag._id] : [];
             });
@@ -765,7 +786,8 @@ export function buildSchema() {
             await logActivity(ctx, card, creationEntries(list.title, docs[i].details, tags));
           }
           ctx.loaders.cardsByList.clear(list._id.toString());
-          return list;
+          // Fresh board, so the cards' tags and the board's tag list include the added ones.
+          return { list, board: await reloadBoard(ctx, board._id) };
         },
       }),
       updateCard: t.field({
