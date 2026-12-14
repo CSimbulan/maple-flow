@@ -48,6 +48,7 @@ import { boardAccent, boardTint, isLightColor } from "@/lib/board-colors";
 import { CollapsedCardsProvider } from "../collapsed-cards";
 import { useShowOrg } from "../current-org";
 import { errorMessage, useNotify } from "../notify";
+import { useLiveBoard } from "../realtime/useLiveBoard";
 import {
   BoardDetailQuery,
   CreateListMutation,
@@ -223,6 +224,19 @@ function BoardCanvas({ board }: { board: Board }) {
   const boardColumns = useMemo(() => columnsOf(board), [board]);
   const columns = drag?.columns ?? pending ?? boardColumns;
 
+  // Other people's changes arrive live. Refetches wait while a drag or drop is under way, so
+  // cards don't move under the pointer.
+  const busy = useRef(false);
+  useEffect(() => {
+    busy.current = drag !== null || pending !== null;
+  }, [drag, pending]);
+  const isBusy = useCallback(() => busy.current, []);
+  const viewerIds = useLiveBoard({ boardId: board.id, showViewers: board.showViewers, isBusy });
+  const viewers = useMemo(
+    () => board.members.filter((m) => viewerIds.includes(m.id)),
+    [board.members, viewerIds],
+  );
+
   /** Show `dropped` until `move` settles; a newer drop takes over from an older one. */
   function holdUntilSettled(dropped: Columns, move: Promise<unknown>) {
     const token = ++pendingMove.current;
@@ -370,7 +384,12 @@ function BoardCanvas({ board }: { board: Board }) {
 
   const activeCard = drag?.kind === "card" ? cardsById.get(drag.id) : undefined;
   const activeList = drag?.kind === "list" ? listsById.get(drag.id) : undefined;
-  const openCard = openCardId ? cardsById.get(openCardId) : undefined;
+  // The open card as last seen. If someone else archives, moves or deletes it, the dialog stays
+  // (marked as gone) instead of vanishing with whatever was being typed.
+  const liveOpenCard = openCardId ? cardsById.get(openCardId) : undefined;
+  const [lastOpenCard, setLastOpenCard] = useState<BoardCard | undefined>(liveOpenCard);
+  if (liveOpenCard && liveOpenCard !== lastOpenCard) setLastOpenCard(liveOpenCard);
+  const openCard = liveOpenCard ?? (lastOpenCard?.id === openCardId ? lastOpenCard : undefined);
 
   return (
     <Box
@@ -382,7 +401,7 @@ function BoardCanvas({ board }: { board: Board }) {
         bgcolor: board.background,
       }}
     >
-      <BoardHeader board={board} onSearch={openSearch} />
+      <BoardHeader board={board} viewers={viewers} onSearch={openSearch} />
       <WeekBanner board={board} />
       <DndContext
         sensors={sensors}
@@ -485,7 +504,9 @@ function BoardCanvas({ board }: { board: Board }) {
       )}
       {openCard && (
         <CardDialog
+          key={openCard.id}
           card={openCard}
+          gone={!liveOpenCard}
           members={board.members}
           tags={board.tags}
           moveFrom={{

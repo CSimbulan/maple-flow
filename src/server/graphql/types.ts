@@ -202,6 +202,12 @@ export function defineTypes({
       id: t.id({ resolve: (b) => b._id.toString() }),
       title: t.exposeString("title"),
       background: t.exposeString("background"),
+      showViewers: t.boolean({
+        description:
+          "Show Viewers: people on the board see who else is on it right now. Off by default; " +
+          "anyone who can open the board can switch it.",
+        resolve: (b) => b.showViewers ?? false,
+      }),
       owner: t.field({
         type: UserRef,
         resolve: async (b, _args, ctx) => (await ctx.loaders.userById.load(b.ownerId.toString()))!,

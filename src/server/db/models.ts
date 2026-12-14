@@ -144,6 +144,11 @@ export interface BoardDoc extends Timestamps {
   memberIds: Types.ObjectId[];
   background: string;
   /**
+   * Show Viewers: whether people on the board see who else is on it right now (live presence).
+   * Missing means off.
+   */
+  showViewers?: boolean;
+  /**
    * Tags cards on this board can carry. Missing (not empty) on boards from before tags existed,
    * until the board is next loaded and gets the defaults.
    */
@@ -376,6 +381,7 @@ const boardSchema = new Schema<BoardDoc>(
     ownerId: { type: ObjectId, ref: "User", required: true },
     memberIds: { type: [ObjectId], ref: "User", default: [], index: true },
     background: { type: String, default: "#c62828" },
+    showViewers: { type: Boolean, default: undefined },
     // No default: "missing" means the board still needs its default tags (see tagsOf).
     tags: { type: [tagSchema], default: undefined },
     weekly: {

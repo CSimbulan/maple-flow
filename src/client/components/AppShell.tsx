@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 import type { AvatarOption } from "@/server/auth/accounts";
 import { signOut } from "@/server/auth/config";
+import { channelNamespace, realtimeMode } from "@/server/realtime/config";
 import { AppFrame } from "./AppFrame";
 
 type ShellUser = {
@@ -44,6 +45,7 @@ export function AppShell({
       signOutAction={signOutAction}
       orgId={orgId}
       sidebar={sidebar}
+      realtime={{ mode: realtimeMode(), namespace: channelNamespace() }}
     >
       {children}
     </AppFrame>

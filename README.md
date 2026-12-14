@@ -65,8 +65,8 @@ Run `npm run codegen` after changing the GraphQL schema (`src/server/graphql/`) 
 
 ## Deploying
 
-Maple Flow runs on Vercel with a production MongoDB Atlas database, Brevo for email and a custom
-domain. Production needs every variable in `.env.example` except `AUTH_DEV_LOGIN`, with
+Maple Flow runs on Vercel with a production MongoDB Atlas database, Brevo for email, Ably for
+live updates and a custom domain. Production needs every variable in `.env.example` except `AUTH_DEV_LOGIN`, with
 production values. `/api/health` reports whether the server has its settings and reaches the
 database.
 
@@ -123,10 +123,15 @@ src/
   project, and boards created before workspaces existed move into their owner's. People those
   boards were shared with stay on as guests.
 - **Portable GraphQL.** `src/server/graphql` has no Next.js imports. `createGraphQLServer` takes a
-  `getUserId(request)` function, so the API can move to a standalone Node server (for example to
-  add real-time subscriptions) without changes.
+  `getUserId(request)` function, so the API can move to a standalone Node server without changes.
+- **Live updates.** People on the same board see each other's changes without reloading. After a
+  mutation, the server sends a tiny "this board changed" message (no content) through
+  [Ably](https://ably.com)'s WebSockets, and other browsers on that board refetch it. Vercel's
+  functions can't hold WebSockets open, so a hosted service carries them. Without `ABLY_API_KEY`,
+  development and the tests use a built-in stand-in (Server-Sent Events from the dev server). A
+  board's Show Viewers setting (board menu, off by default) also shows who else is on the board.
 
 ## Not yet built
 
-Real-time updates between users, an activity log, comments, attachments, search, moving boards
-between projects, and transferring workspace ownership.
+Attachments, and moving boards between projects. Live updates cover the board page; workspace
+pages, the sidebar and Home still show others' changes only after a reload.

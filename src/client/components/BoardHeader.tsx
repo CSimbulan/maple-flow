@@ -12,6 +12,7 @@ import StarIcon from "@mui/icons-material/Star";
 import StarBorderIcon from "@mui/icons-material/StarBorder";
 import PersonAddIcon from "@mui/icons-material/PersonAdd";
 import SearchIcon from "@mui/icons-material/Search";
+import VisibilityOutlinedIcon from "@mui/icons-material/VisibilityOutlined";
 import InputBase from "@mui/material/InputBase";
 import Alert from "@mui/material/Alert";
 import AvatarGroup from "@mui/material/AvatarGroup";
@@ -27,6 +28,7 @@ import Stack from "@mui/material/Stack";
 import Switch from "@mui/material/Switch";
 import Tooltip from "@mui/material/Tooltip";
 import Typography from "@mui/material/Typography";
+import { green } from "@mui/material/colors";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { memo, useState } from "react";
@@ -55,15 +57,21 @@ const breadcrumbLinkSx = {
   "&:hover": { textDecoration: "underline" },
 } as const;
 
+/** Avatars of the people on the board right now get a ring in this green. */
+const VIEWER_RING = green[500];
+
 /**
  * Memoized: dragging re-renders the board many times, and this only changes with `board`.
  * `onSearch` opens the board's card search with what was typed (BoardView keeps it stable).
+ * `viewers` are the other people on the board right now (only while Show Viewers is on).
  */
 export const BoardHeader = memo(function BoardHeader({
   board,
+  viewers,
   onSearch,
 }: {
   board: Board;
+  viewers: Board["members"];
   onSearch: (query: string) => void;
 }) {
   const notify = useNotify();
@@ -87,7 +95,7 @@ export const BoardHeader = memo(function BoardHeader({
   const chip = light ? "rgba(0,0,0,0.08)" : "rgba(255,255,255,0.2)";
   const chipHover = light ? "rgba(0,0,0,0.14)" : "rgba(255,255,255,0.3)";
 
-  const update = (vars: { title?: string; background?: string }) =>
+  const update = (vars: { title?: string; background?: string; showViewers?: boolean }) =>
     updateBoard({
       variables: { id: board.id, ...vars },
       optimisticResponse: {
@@ -96,6 +104,7 @@ export const BoardHeader = memo(function BoardHeader({
           id: board.id,
           title: vars.title ?? board.title,
           background: vars.background ?? board.background,
+          showViewers: vars.showViewers ?? board.showViewers,
         },
       },
     }).catch((err) => notify(errorMessage(err)));
@@ -270,6 +279,36 @@ export const BoardHeader = memo(function BoardHeader({
       >
         <SearchIcon fontSize="small" />
       </IconButton>
+      {/* Show Viewers: who else is on the board now. Phones skip it, like the members. */}
+      {viewers.length > 0 && (
+        <Box
+          role="group"
+          aria-label="Viewing Now"
+          sx={{ display: { xs: "none", sm: "flex" }, alignItems: "center", gap: 0.5 }}
+        >
+          <Tooltip title="Viewing Now">
+            <VisibilityOutlinedIcon fontSize="small" aria-hidden />
+          </Tooltip>
+          <AvatarGroup
+            max={3}
+            sx={{
+              "& .MuiAvatar-root": {
+                width: BAR_AVATAR_SIZE,
+                height: BAR_AVATAR_SIZE,
+                fontSize: 14,
+                fontWeight: 700,
+                borderColor: VIEWER_RING,
+              },
+            }}
+          >
+            {viewers.map((m) => (
+              <Tooltip key={m.id} title={m.name ?? m.email}>
+                <UserAvatar user={m} size={BAR_AVATAR_SIZE} onBar />
+              </Tooltip>
+            ))}
+          </AvatarGroup>
+        </Box>
+      )}
       {/* Members are listed in the share dialog; phones skip the avatar row to save space. */}
       <AvatarGroup
         max={5}
@@ -396,6 +435,25 @@ export const BoardHeader = memo(function BoardHeader({
             checked={showCardCounts}
             tabIndex={-1}
             // The menu item handles the click and carries the state for screen readers.
+            slotProps={{ input: { "aria-hidden": true } }}
+            sx={{ ml: 2, pointerEvents: "none" }}
+          />
+        </MenuItem>
+        {/* A board setting, unlike card counts: it changes the board for everyone on it. */}
+        <MenuItem
+          role="menuitemcheckbox"
+          aria-checked={board.showViewers}
+          onClick={() => update({ showViewers: !board.showViewers })}
+        >
+          <ListItemIcon>
+            <VisibilityOutlinedIcon fontSize="small" />
+          </ListItemIcon>
+          <ListItemText secondary="For everyone on this board">Show Viewers</ListItemText>
+          <Switch
+            size="small"
+            edge="end"
+            checked={board.showViewers}
+            tabIndex={-1}
             slotProps={{ input: { "aria-hidden": true } }}
             sx={{ ml: 2, pointerEvents: "none" }}
           />

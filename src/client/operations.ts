@@ -90,6 +90,7 @@ export const BoardDetailQuery = graphql(`
       id
       title
       background
+      showViewers
       createdAt
       viewerCanManage
       viewerFavorite
@@ -136,11 +137,12 @@ export const CreateBoardMutation = graphql(`
 `);
 
 export const UpdateBoardMutation = graphql(`
-  mutation UpdateBoard($id: ID!, $title: String, $background: String) {
-    updateBoard(id: $id, title: $title, background: $background) {
+  mutation UpdateBoard($id: ID!, $title: String, $background: String, $showViewers: Boolean) {
+    updateBoard(id: $id, title: $title, background: $background, showViewers: $showViewers) {
       id
       title
       background
+      showViewers
     }
   }
 `);

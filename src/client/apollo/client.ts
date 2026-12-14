@@ -1,5 +1,8 @@
 import { ApolloClient, ApolloLink, HttpLink, InMemoryCache } from "@apollo/client";
 import { Observable } from "rxjs";
+import { CLIENT_ID_HEADER } from "@/lib/realtime";
+import { tabId } from "../realtime/client-id";
+import { mutationTracker } from "../realtime/mutation-tracker";
 
 function makeCache() {
   return new InMemoryCache({
@@ -77,7 +80,16 @@ export function getApolloClient(userId: string): ApolloClient {
     browserClient = {
       userId,
       client: new ApolloClient({
-        link: new HttpLink({ uri: "/api/graphql", credentials: "same-origin" }),
+        link: ApolloLink.from([
+          // Live updates wait for this tab's own mutations (see useLiveBoard).
+          mutationTracker,
+          new HttpLink({
+            uri: "/api/graphql",
+            credentials: "same-origin",
+            // Live updates name the tab that made a change, so it can skip its own.
+            headers: { [CLIENT_ID_HEADER]: tabId() },
+          }),
+        ]),
         cache: makeCache(),
       }),
     };

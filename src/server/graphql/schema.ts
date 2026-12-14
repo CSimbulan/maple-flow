@@ -296,16 +296,24 @@ export function buildSchema() {
           id: t.arg.id({ required: true }),
           title: t.arg.string(),
           background: t.arg.string(),
+          showViewers: t.arg.boolean({
+            description: "Show Viewers: whether people on the board see who else is on it.",
+          }),
         },
         resolve: async (_root, args, ctx) => {
           await requireBoardAccess(ctx, args.id);
           const input = parse(
-            z.object({ title: title.nullish(), background: background.nullish() }),
+            z.object({
+              title: title.nullish(),
+              background: background.nullish(),
+              showViewers: z.boolean().nullish(),
+            }),
             args,
           );
           const $set: Record<string, unknown> = {};
           if (input.title) $set.title = input.title;
           if (input.background) $set.background = input.background;
+          if (input.showViewers != null) $set.showViewers = input.showViewers;
           await BoardModel.updateOne({ _id: args.id }, { $set });
           return reloadBoard(ctx, args.id);
         },

@@ -23,6 +23,13 @@ export type Context = {
   /** Signed-in user's id, or null for anonymous requests. */
   userId: string | null;
   loaders: Loaders;
+  /** The browser tab that sent the request (its x-mf-client header), so it skips its own echo. */
+  origin: string | null;
+  /**
+   * Boards this request opened through the access checks (or marked itself). After a mutation
+   * their viewers are told to refetch (see live.ts); queries fill it too, but nothing reads it.
+   */
+  changedBoards: Set<string>;
 };
 
 const ids = (keys: readonly string[]) => keys.map((k) => new Types.ObjectId(k));
@@ -128,6 +135,9 @@ export function createLoaders() {
   };
 }
 
-export function createContext(userId: string | null): Context {
-  return { userId, loaders: createLoaders() };
+export function createContext(
+  userId: string | null,
+  { origin = null }: { origin?: string | null } = {},
+): Context {
+  return { userId, loaders: createLoaders(), origin, changedBoards: new Set() };
 }

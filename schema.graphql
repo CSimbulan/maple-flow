@@ -72,6 +72,11 @@ type Board {
   """
   seriesWeeks: [Board!]!
 
+  """
+  Show Viewers: people on the board see who else is on it right now. Off by default; anyone who can open the board can switch it.
+  """
+  showViewers: Boolean!
+
   """Tags that cards on this board can carry, in the order they were added."""
   tags: [Tag!]!
   title: String!
@@ -415,7 +420,14 @@ type Mutation {
   Make another member the owner. Owner only. The previous owner stays on as a member.
   """
   transferWorkspaceOwnership(userId: ID!, workspaceId: ID!): Workspace!
-  updateBoard(background: String, id: ID!, title: String): Board!
+  updateBoard(
+    background: String
+    id: ID!
+
+    """Show Viewers: whether people on the board see who else is on it."""
+    showViewers: Boolean
+    title: String
+  ): Board!
   updateCard(assigneeIds: [ID!], description: String, dueDate: String, id: ID!, priority: Priority, tagIds: [ID!], title: String): Card!
 
   """Change the text of a comment you wrote."""

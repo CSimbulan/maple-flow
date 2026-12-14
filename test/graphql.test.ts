@@ -173,6 +173,31 @@ describe("boards", () => {
     );
     expect(code).toBe("BAD_USER_INPUT");
   });
+
+  it("keeps Show Viewers off until anyone on the board turns it on", async () => {
+    const board = await newBoard();
+    await run(
+      ann,
+      `mutation ($b: ID!, $e: String!) { addBoardMember(boardId: $b, email: $e) { id } }`,
+      {
+        b: board.id,
+        e: "bob@example.com",
+      },
+    );
+    const SHOW = `query ($id: ID!) { board(id: $id) { showViewers } }`;
+    const SET = `mutation ($b: ID!, $on: Boolean) { updateBoard(id: $b, showViewers: $on) { title showViewers } }`;
+    expect((await run(ann, SHOW, { id: board.id })).board.showViewers).toBe(false);
+    // A guest can switch it, and leaving it out keeps it.
+    expect((await run(bob, SET, { b: board.id, on: true })).updateBoard).toEqual({
+      title: "Launch",
+      showViewers: true,
+    });
+    expect((await run(ann, SET, { b: board.id })).updateBoard.showViewers).toBe(true);
+    expect((await run(ann, SET, { b: board.id, on: false })).updateBoard.showViewers).toBe(false);
+    expect(await errorCode(run(bob, SET, { b: (await newBoard()).id, on: true }))).toBe(
+      "NOT_FOUND",
+    );
+  });
 });
 
 describe("list colors", () => {
@@ -2385,6 +2410,16 @@ describe("weekly refresh", () => {
     expect(await errorCode(run(ann, NEXT_WEEK, { b: (await newBoard()).id }))).toBe(
       "BAD_USER_INPUT",
     );
+  });
+
+  it("keeps Show Viewers on for the next week", async () => {
+    const { board } = await weeklyBoard();
+    await run(ann, `mutation ($b: ID!) { updateBoard(id: $b, showViewers: true) { id } }`, {
+      b: board.id,
+    });
+    const next = (await run(ann, NEXT_WEEK, { b: board.id })).startNextWeek;
+    const SHOW = `query ($id: ID!) { board(id: $id) { showViewers } }`;
+    expect((await run(ann, SHOW, { id: next.id })).board.showViewers).toBe(true);
   });
 
   it("catches up missed weeks with one board, even with two requests at once", async () => {

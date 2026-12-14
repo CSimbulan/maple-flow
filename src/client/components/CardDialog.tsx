@@ -2,6 +2,7 @@
 
 import { useMutation } from "@apollo/client/react";
 import ArchiveIcon from "@mui/icons-material/Archive";
+import Alert from "@mui/material/Alert";
 import DriveFileMoveOutlinedIcon from "@mui/icons-material/DriveFileMoveOutlined";
 import DeleteOutlineIcon from "@mui/icons-material/DeleteOutlined";
 import Autocomplete from "@mui/material/Autocomplete";
@@ -34,18 +35,54 @@ import { TagToggle } from "./TagChip";
 type Member = Board["members"][number];
 type Tag = Board["tags"][number];
 
+/** A card's editable fields, as the form holds them. */
+type Fields = {
+  title: string;
+  description: string;
+  tagIds: string[];
+  dueDate: string;
+  /** "" is "no priority" in the select; it's sent as null. */
+  priority: Priority | "";
+  assigneeIds: string[];
+};
+
+/** The card's saved fields (empty ones for a new card). */
+const savedFields = (card: BoardCard | undefined): Fields => ({
+  title: card?.title ?? "",
+  description: card?.description ?? "",
+  tagIds: card?.tags.map((t) => t.id) ?? [],
+  dueDate: card?.dueDate?.slice(0, 10) ?? "",
+  priority: card?.priority ?? "",
+  assigneeIds: card?.assignees.map((a) => a.id) ?? [],
+});
+
+/** Whether two sets of fields would save the same card. */
+const sameFields = (a: Fields, b: Fields) =>
+  a.title.trim() === b.title.trim() &&
+  a.description === b.description &&
+  a.dueDate === b.dueDate &&
+  a.priority === b.priority &&
+  sameIds(a.tagIds, b.tagIds) &&
+  sameIds(a.assigneeIds, b.assigneeIds);
+
 /**
  * Card editor. Pass `card` to edit one, or `newInList` to write a new card for that list: the
  * same fields, created on Save ("Add card"), without archive or delete.
+ *
+ * Other people's changes arrive live: while nothing here is edited, the form follows them;
+ * otherwise a note says Save will replace them. `gone` means someone else archived, moved or
+ * deleted the card: the dialog stays, so nothing typed vanishes, but can't save.
  */
 export function CardDialog({
   card,
+  gone = false,
   newInList,
   members,
   tags,
   moveFrom,
   onClose,
 }: {
+  gone?: boolean;
   members: Member[];
   /** The card's board and list, for Move (saved cards only). */
   moveFrom?: { boardId: string; listTitle: string };
@@ -58,14 +95,16 @@ export function CardDialog({
 )) {
   const notify = useNotify();
   const isPhone = useIsPhone();
-  const [title, setTitle] = useState(card?.title ?? "");
-  const [description, setDescription] = useState(card?.description ?? "");
-  const [tagIds, setTagIds] = useState<string[]>(card?.tags.map((t) => t.id) ?? []);
-  const [dueDate, setDueDate] = useState(card?.dueDate?.slice(0, 10) ?? "");
-  // "" is "no priority" in the select; it's sent as null.
-  const [priority, setPriority] = useState<Priority | "">(card?.priority ?? "");
+  // What the card was when the form last matched it. Escape, a click outside and Cancel ask
+  // first when something hasn't been saved.
+  const [initial, setInitial] = useState(() => savedFields(card));
+  const [title, setTitle] = useState(initial.title);
+  const [description, setDescription] = useState(initial.description);
+  const [tagIds, setTagIds] = useState<string[]>(initial.tagIds);
+  const [dueDate, setDueDate] = useState(initial.dueDate);
+  const [priority, setPriority] = useState<Priority | "">(initial.priority);
   const [assignees, setAssignees] = useState<Member[]>(
-    members.filter((m) => card?.assignees.some((a) => a.id === m.id)),
+    members.filter((m) => initial.assigneeIds.includes(m.id)),
   );
   const [updateCard, { loading: updating }] = useMutation(UpdateCardMutation);
   const [createCard, { loading: creating }] = useMutation(CreateCardMutation);
@@ -74,22 +113,42 @@ export function CardDialog({
   const [deleteCard, deleting] = useDeleteCard();
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [moving, setMoving] = useState(false);
-  // Escape, a click outside and Cancel ask first when something hasn't been saved.
-  const [initial] = useState(() => ({ title, description, tagIds, dueDate, priority, assignees }));
+  // Archiving or deleting from here: the card leaving the board then isn't someone else's doing.
+  const [leaving, setLeaving] = useState(false);
   const [hasCommentDraft, setHasCommentDraft] = useState(false);
   const [confirmDiscard, setConfirmDiscard] = useState(false);
-  const changed =
-    title !== initial.title ||
-    description !== initial.description ||
-    dueDate !== initial.dueDate ||
-    priority !== initial.priority ||
-    !sameIds(tagIds, initial.tagIds) ||
-    !sameIds(
-      assignees.map((a) => a.id),
-      initial.assignees.map((a) => a.id),
-    ) ||
-    hasCommentDraft;
+  const form: Fields = {
+    title,
+    description,
+    tagIds,
+    dueDate,
+    priority,
+    assigneeIds: assignees.map((a) => a.id),
+  };
+  const fieldsChanged = !sameFields(form, initial);
+  const changed = fieldsChanged || hasCommentDraft;
   const requestClose = () => (changed ? setConfirmDiscard(true) : onClose());
+
+  // The card changed on the server: by our own Save (the form already matches), or by someone
+  // else, which the form follows unless it's being edited.
+  const [overtaken, setOvertaken] = useState(false);
+  const saved = savedFields(card);
+  if (card && !gone && !sameFields(saved, initial)) {
+    setInitial(saved);
+    if (sameFields(form, saved)) {
+      // Nothing to do: the form already says the same.
+    } else if (!fieldsChanged) {
+      setTitle(saved.title);
+      setDescription(saved.description);
+      setTagIds(saved.tagIds);
+      setDueDate(saved.dueDate);
+      setPriority(saved.priority);
+      setAssignees(members.filter((m) => saved.assigneeIds.includes(m.id)));
+    } else {
+      setOvertaken(true);
+    }
+  }
+  const showGone = gone && !leaving && !moving;
 
   async function save(e: FormEvent) {
     e.preventDefault();
@@ -113,10 +172,12 @@ export function CardDialog({
 
   async function archive() {
     if (!card) return;
+    setLeaving(true);
     try {
       await archiveCard({ variables: { id: card.id } });
       onClose();
     } catch (err) {
+      setLeaving(false);
       notify(errorMessage(err));
     }
   }
@@ -153,6 +214,19 @@ export function CardDialog({
         </DialogTitle>
         <DialogContent>
           <Stack spacing={2.5} sx={{ pt: 1 }}>
+            {showGone ? (
+              <Alert severity="warning">
+                Someone else archived, moved or deleted this card, so changes to it can&apos;t be
+                saved.
+              </Alert>
+            ) : (
+              overtaken && (
+                <Alert severity="info">
+                  Someone else changed this card while you were editing. Saving replaces their
+                  changes.
+                </Alert>
+              )
+            )}
             <Box>
               <Typography variant="subtitle2" gutterBottom>
                 Tags
@@ -240,7 +314,7 @@ export function CardDialog({
         </DialogContent>
         <DialogActions sx={{ justifyContent: card ? "space-between" : "flex-end", px: 3, pb: 2 }}>
           {/* On phones these two show icons only, so all four actions fit on one row. */}
-          {card && (
+          {card && !showGone && (
             <Stack direction="row" spacing={0.5}>
               <Button
                 startIcon={<ArchiveIcon />}
@@ -294,7 +368,7 @@ export function CardDialog({
             <Button
               type="submit"
               variant="contained"
-              disabled={saving || !title.trim()}
+              disabled={saving || !title.trim() || showGone}
               sx={blueContainedSx}
             >
               {card ? "Save" : "Add Card"}
@@ -328,7 +402,9 @@ export function CardDialog({
           busy={deleting}
           onClose={() => setConfirmDelete(false)}
           onConfirm={async () => {
+            setLeaving(true);
             if (await deleteCard(card.id, card.title)) onClose();
+            else setLeaving(false);
           }}
         >
           This permanently deletes the card and its details. It can&apos;t be undone. To hide it but

@@ -13,7 +13,15 @@ const isVercelPreview = (env: Env) => env.VERCEL_ENV === "preview";
  */
 export function missingProductionEnv(env: Env = process.env): string[] {
   if (!isProduction(env)) return [];
-  const required = ["MONGODB_URI", "AUTH_SECRET", "BREVO_API_KEY", "EMAIL_FROM", "CONTACT_EMAIL"];
+  const required = [
+    "MONGODB_URI",
+    "AUTH_SECRET",
+    "BREVO_API_KEY",
+    "EMAIL_FROM",
+    "CONTACT_EMAIL",
+    // Live updates between people on a board (see src/server/realtime/).
+    "ABLY_API_KEY",
+  ];
   if (!isVercelPreview(env)) required.push("AUTH_URL");
   return required.filter((name) => !env[name]?.trim());
 }

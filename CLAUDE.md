@@ -20,6 +20,7 @@ npm run dev:memory:email   # same, but really sends email through Brevo (BREVO_A
 npm test               # Vitest: unit tests + GraphQL API tests (in-memory MongoDB)
 npx vitest run test/graphql.test.ts -t "restores a card"   # one file / one test by name
 npm run test:e2e       # Playwright (needs `npx playwright install chromium` once); starts dev:memory on :3100
+                       # E2E_PORT=… picks another port; E2E_ABLY=1 sends live updates through the real Ably
 npm run lint           # ESLint (next + prettier config)
 npm run typecheck      # tsc --noEmit
 npm run format         # Prettier (printWidth 100)
@@ -33,12 +34,14 @@ in `src/client/operations.ts`. `schema.graphql` and `src/gql/` are generated and
 
 `.env.local` (template: `.env.example`): `MONGODB_URI` (Atlas; include the database name),
 `AUTH_SECRET`, optional `AUTH_GITHUB_*` / `AUTH_GOOGLE_*`, `AUTH_URL`, `BREVO_API_KEY` /
-`EMAIL_FROM` (email; without a key, emails are printed to the server log), and
+`EMAIL_FROM` (email; without a key, emails are printed to the server log), `ABLY_API_KEY` (live
+updates; without it development uses a built-in stand-in), and
 `AUTH_DEV_LOGIN="true"` for an email-only sign-in that is ignored in production. **`npm run dev`
 reads and writes the live Atlas database**; use `npm run dev:memory` (or the tests) for
 experiments. `dev:memory` sets `MONGODB_URI`, `AUTH_DEV_LOGIN`, a random `AUTH_SECRET`, its own
-`AUTH_URL` and an empty `BREVO_API_KEY` (unless run as `dev:memory:email`) in the process env,
-which wins over `.env.local`. Brevo only accepts API calls from IPs authorised under Settings →
+`AUTH_URL`, an empty `BREVO_API_KEY` (unless run as `dev:memory:email`) and an empty
+`ABLY_API_KEY` (unless run as `npm run dev:memory -- --ably`) in the process env, which wins over
+`.env.local`. Brevo only accepts API calls from IPs authorised under Settings →
 Security → Authorized IPs (or with "Block unknown IP addresses" off); a refused send is logged and
 reported, never thrown, so sign-up still works.
 
@@ -190,6 +193,45 @@ replaced by tags and are no longer read.
   that contains menus or dialogs: key events from portals bubble up the React tree to it and
   start a keyboard drag. The e2e test drags by the "Drag card …" grip.
 
+### Live updates (`src/server/realtime/`, `src/client/realtime/`)
+
+- Board page only. After a mutation, every board it touched gets a "changed" message carrying
+  only the sending tab's id (`origin`), and the other browsers on that board refetch the
+  board-scoped queries (`BoardDetail`, `CardFeed`, `ArchivedCards`, `ArchivedLists`).
+  Workspace pages, the sidebar and Home don't update live.
+- Which boards: `requireBoardAccess` adds each board it opens to `ctx.changedBoards`, so every
+  board/list/card/tag/comment mutation is covered without its own call. Workspace mutations
+  that change who can open boards (members, ownership, moving or deleting projects and
+  workspaces) mark their boards with `markProjectBoards`; `setBoardFavorite` removes its board
+  (stars are personal). New mutations that change a board some other way must add it.
+- `liveUpdatesPlugin` (`graphql/live.ts`) publishes after mutations only, through
+  `runAfterResponse`, which the route sets to Next's `after()` so the response isn't held up.
+  The tab id comes in the `x-mf-client` header (`CLIENT_ID_HEADER`, sent by the Apollo
+  HttpLink), checked by `validClientId`.
+- `realtimeMode()`: `ably` with `ABLY_API_KEY`; otherwise `local` outside production, `off` in
+  production. Ably channels are `<VERCEL_ENV or "local">:board:<id>` (`channelNamespace`).
+  Browsers get a per-board token from `/api/realtime/token` (signed locally, `clientId` = user
+  id, subscribe + presence on that channel only, after `canUserOpenBoard`). The `local` stand-in
+  is an in-process bus on `globalThis` (`local-bus.ts`) streamed by `/api/realtime/local` as
+  Server-Sent Events; it 404s in production.
+- **Ably packages**: the server uses `@ably/pubsub-server` (`createHttpClient`) and browsers
+  `@ably/pubsub-device` (`createClient`). Not the `ably` package: Ably refuses it on accounts
+  billed by monthly active users (error 40168), which ours is. Device connections must carry a
+  client id (the token's `clientId`). Browser tokens must not carry a server claim, so browsers
+  are counted as users.
+- Client: `useLiveBoard` (in `BoardCanvas`) opens one connection per open board (Ably is
+  imported dynamically). `createRefetchScheduler` batches messages (300 ms), waits while a drag
+  or a held drop (`drag`/`pending`) or one of the tab's own mutations is in flight
+  (`mutation-tracker.ts`), and refetches once more if a message or own mutation came in
+  meanwhile; refetching mid-move briefly put cards back. Reconnects refetch once.
+- `CardDialog` follows live changes while unedited, shows "Someone else changed this card…"
+  when edits are overtaken, and stays open, marked gone, if the card is archived, moved or
+  deleted by someone else (its own Archive/Delete/Move set `leaving`/`moving` so that isn't
+  shown for them).
+- **Show Viewers** (`board.showViewers`, board menu, off by default, any board member can switch
+  it, copied to each new week): while on, browsers enter Ably presence (or `present=1` on the
+  stand-in) and the header shows the others under "Viewing Now". While off, nobody enters.
+
 ### Weekly refresh (`src/server/db/weekly.ts`, `src/lib/weekly.ts`)
 
 - A board's Weekly Refresh (board menu → `WeeklyRefreshDialog`) starts a new board every week at
@@ -299,12 +341,12 @@ The owner's choices; follow them in new UI and ask before departing from them.
 
 ## Deployment
 
-- Vercel + a production Atlas database + Brevo + a custom domain; the owner's step-by-step guide
+- Vercel + a production Atlas database + Brevo + Ably (live updates) + a custom domain; the owner's step-by-step guide
   is `docs/DEPLOYMENT.md`, kept locally only (git-ignored, like `context/`). Vercel deploys `master` to production and each PR to a preview (with
   its own `maple-flow-preview` database).
 - `missingProductionEnv()` (`src/server/env.ts`) lists unset `MONGODB_URI`, `AUTH_SECRET`,
-  `AUTH_URL` (not on Vercel previews), `BREVO_API_KEY`, `EMAIL_FROM`, `CONTACT_EMAIL` in
-  production;
+  `AUTH_URL` (not on Vercel previews), `BREVO_API_KEY`, `EMAIL_FROM`, `CONTACT_EMAIL`,
+  `ABLY_API_KEY` in production;
   `src/instrumentation.ts` logs them at startup and `/api/health` returns 503 with them (or if
   the database doesn't answer).
 - Emailed links use `configuredSiteUrl()`: `AUTH_URL`, else `https://$VERCEL_URL`; request
@@ -319,8 +361,8 @@ The owner's choices; follow them in new UI and ask before departing from them.
 - `/privacy` and `/terms` (`LegalPage` layout, readable signed out, `CONTACT_EMAIL` via
   `contactEmail()`, Canada/PIPEDA) describe what the app really stores: user fields, content and
   activity, emailed-link hashes, wrong-password and per-IP counters, the session/`mf-org`/
-  `mf-link` cookies, localStorage display prefs, and Vercel, Atlas, Brevo, Google, GitHub as
-  processors. Update them (and `UPDATED`) when any of that changes. Every `AuthCard` links them;
+  `mf-link` cookies, localStorage display prefs, live updates and Show Viewers, and Vercel,
+  Atlas, Brevo, Ably, Google, GitHub as processors. Update them (and `UPDATED`) when any of that changes. Every `AuthCard` links them;
   Create Account says signing up agrees to them; the Account page has a "Your Data" section.
 
 ## Repository workflow

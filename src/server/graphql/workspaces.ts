@@ -68,6 +68,21 @@ async function boardsViewerCanOpen(userId: string): Promise<BoardDoc[]> {
   return boards.filter((b) => !b.archivedAt);
 }
 
+/** Viewers of every board in these projects get a live update (members or access changed). */
+async function markProjectBoards(ctx: Context, projectIds: Types.ObjectId[]) {
+  const boards = await BoardModel.find({ projectId: { $in: projectIds } })
+    .select({ _id: 1 })
+    .lean<{ _id: Types.ObjectId }[]>();
+  for (const b of boards) ctx.changedBoards.add(b._id.toString());
+}
+
+/** Every project id in the workspace. */
+async function projectIdsOf(orgId: Types.ObjectId): Promise<Types.ObjectId[]> {
+  return (
+    await ProjectModel.find({ orgId }).select({ _id: 1 }).lean<{ _id: Types.ObjectId }[]>()
+  ).map((p) => p._id);
+}
+
 /** Activity entries someone made: not the weekly refresh's (CARRIED_OVER, with no actor). */
 const BY_SOMEONE = { actorId: { $ne: null } };
 
@@ -615,6 +630,8 @@ export function defineWorkspaceSchema({
       },
       resolve: async (_root, args, ctx) => {
         const board = await requireBoardAccess(ctx, args.boardId);
+        // Stars are personal: nobody else's view of the board changes.
+        ctx.changedBoards.delete(board._id.toString());
         const me = await setFavorite(ctx, "favoriteBoardIds", board._id, args.favorite);
         return { me, board, workspace: null };
       },
@@ -673,10 +690,9 @@ export function defineWorkspaceSchema({
       args: { id: t.arg.id({ required: true }) },
       resolve: async (_root, { id }, ctx) => {
         const org = await requireOrgOwner(ctx, id);
-        const projects = await ProjectModel.find({ orgId: org._id })
-          .select({ _id: 1 })
-          .lean<{ _id: Types.ObjectId }[]>();
-        await deleteProjects(projects.map((p) => p._id));
+        const projectIds = await projectIdsOf(org._id);
+        await markProjectBoards(ctx, projectIds);
+        await deleteProjects(projectIds);
         await OrganizationModel.deleteOne({ _id: org._id });
         return id;
       },
@@ -703,6 +719,7 @@ export function defineWorkspaceSchema({
             },
           },
         );
+        await markProjectBoards(ctx, await projectIdsOf(org._id));
         return reloadOrg(ctx, org._id);
       },
     }),
@@ -729,9 +746,8 @@ export function defineWorkspaceSchema({
         );
 
         // Unassign them from cards on boards they can no longer open.
-        const projectIds = (await ProjectModel.find({ orgId: org._id }).lean<ProjectDoc[]>()).map(
-          (p) => p._id,
-        );
+        const projectIds = await projectIdsOf(org._id);
+        await markProjectBoards(ctx, projectIds);
         const lostBoards = await BoardModel.find({
           projectId: { $in: projectIds },
           memberIds: { $ne: target },
@@ -764,6 +780,8 @@ export function defineWorkspaceSchema({
           { $set: { ownerId: target } },
         );
         if (modifiedCount === 0) throw forbidden("Only the workspace owner can do that");
+        // Who can delete boards and remove guests changed with the owner.
+        await markProjectBoards(ctx, await projectIdsOf(org._id));
         return reloadOrg(ctx, org._id);
       },
     }),
@@ -845,7 +863,10 @@ export function defineWorkspaceSchema({
             })),
           );
         }
-        for (const b of boards) ctx.loaders.boardById.clear(b._id.toString());
+        for (const b of boards) {
+          ctx.loaders.boardById.clear(b._id.toString());
+          ctx.changedBoards.add(b._id.toString());
+        }
         return {
           project: moved,
           from: await reloadOrg(ctx, from._id),
@@ -862,6 +883,7 @@ export function defineWorkspaceSchema({
         if (org.ownerId.toString() !== ctx.userId) {
           throw forbidden("Only the workspace owner can delete projects");
         }
+        await markProjectBoards(ctx, [project._id]);
         await deleteProjects([project._id]);
         return reloadOrg(ctx, org._id);
       },

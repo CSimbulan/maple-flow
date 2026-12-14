@@ -34,6 +34,7 @@ const PRODUCTION = {
   BREVO_API_KEY: "k",
   EMAIL_FROM: "Maple Flow <noreply@mapleflow.app>",
   CONTACT_EMAIL: "privacy@mapleflow.app",
+  ABLY_API_KEY: "app.key:secret",
 };
 
 describe("production settings", () => {
@@ -43,6 +44,8 @@ describe("production settings", () => {
     expect(
       missingProductionEnv({ ...PRODUCTION, BREVO_API_KEY: " ", AUTH_URL: undefined }),
     ).toEqual(["BREVO_API_KEY", "AUTH_URL"]);
+    // Without Ably, nobody sees anyone else's changes until they reload.
+    expect(missingProductionEnv({ ...PRODUCTION, ABLY_API_KEY: "" })).toEqual(["ABLY_API_KEY"]);
     // Vercel previews have their own address, so AUTH_URL isn't needed there.
     expect(missingProductionEnv({ ...PRODUCTION, AUTH_URL: "", VERCEL_ENV: "preview" })).toEqual(
       [],

@@ -105,6 +105,7 @@ export async function refreshBoard(
       ownerId: old.ownerId,
       memberIds: old.memberIds,
       background: old.background,
+      ...(old.showViewers ? { showViewers: true } : {}),
       // Same tag ids, so the cards that move keep their tags.
       ...(old.tags ? { tags: old.tags } : {}),
       seriesId,

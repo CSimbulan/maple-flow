@@ -51,6 +51,14 @@ export default function PrivacyPage() {
         where you are.
       </P>
       <P>
+        <strong>Live updates.</strong> While you have a board open, your browser stays connected to
+        Ably (see below), so you see other people&apos;s changes without reloading. These messages
+        say only which board changed, never what&apos;s on it. If the board&apos;s Show Viewers
+        setting is on, they also carry your account ID while you&apos;re viewing it, so others on
+        the board see you there. Ably holds each message for about two minutes, to resend it if your
+        connection drops, and doesn&apos;t store it after that.
+      </P>
+      <P>
         <strong>Security records.</strong> To keep accounts safe we briefly keep:
       </P>
       <List>
@@ -110,7 +118,9 @@ export default function PrivacyPage() {
         <strong>People you work with.</strong> Members of a workspace can see its projects, boards
         and cards, and the names, email addresses and pictures of the other members. People you
         invite to a single board (guests) can see that board. Anyone who can open a board can see
-        its cards, comments and activity, including who made each change.
+        its cards, comments and activity, including who made each change. If a board&apos;s Show
+        Viewers setting is on (anyone on the board can switch it), they can also see when you have
+        it open.
       </P>
       <P>
         <strong>Companies that run parts of the service for us.</strong> They handle information
@@ -120,6 +130,10 @@ export default function PrivacyPage() {
         <Item>Vercel, which hosts the website (United States);</Item>
         <Item>MongoDB Atlas, which stores the database (United States);</Item>
         <Item>Brevo, which sends our emails (European Union);</Item>
+        <Item>
+          Ably, which delivers live updates to open boards (United Kingdom, with servers around the
+          world);
+        </Item>
         <Item>Google and GitHub, only if you choose to sign in with them.</Item>
       </List>
       <P>

@@ -55,12 +55,17 @@ export async function canManageBoard(ctx: Context, board: BoardDoc, userId: stri
   return !!org && org.ownerId.toString() === userId;
 }
 
-/** The board, if the caller can open it. */
+/**
+ * The board, if the caller can open it. Every board, list, card, tag and comment mutation comes
+ * through here (directly or via requireBoardManager/requireList/requireCard), so this is also
+ * where a mutation records which boards it changed: their viewers get a live update.
+ */
 export async function requireBoardAccess(ctx: Context, boardId: string): Promise<BoardDoc> {
   const userId = requireUserId(ctx);
   objectId(boardId, "Board");
   const board = await ctx.loaders.boardById.load(boardId);
   if (!board || !(await canOpenBoard(ctx, board, userId))) throw notFound("Board");
+  ctx.changedBoards.add(board._id.toString());
   return board;
 }
 
