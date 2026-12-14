@@ -66,6 +66,13 @@ function addedRemoved(added: TextPart[] | null, removed: TextPart[] | null): Tex
   return added ?? removed ?? [];
 }
 
+/**
+ * Who did something, with the API token they used when it labels its changes:
+ * "Ann via Claude Code".
+ */
+export const nameWithVia = (name: string, via: string | null | undefined) =>
+  via ? `${name} via ${via}` : name;
+
 /** What the actor did, after their name: "moved this card from To do to Doing". */
 export function activityText(a: Activity): TextPart[] {
   switch (a.kind) {

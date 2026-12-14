@@ -29,7 +29,7 @@ import { dueBucket } from "@/lib/due-buckets";
 import { formatDate } from "@/lib/format-date";
 import { weekRangeLabel } from "@/lib/weekly";
 import { PRIORITY_LABELS } from "@/lib/priority";
-import { activityGroupText } from "../activity-text";
+import { activityGroupText, nameWithVia } from "../activity-text";
 import { errorMessage, useNotify } from "../notify";
 import { RestoreBoardMutation } from "../operations";
 import { ActivityChart, visuallyHidden } from "./ActivityChart";
@@ -377,6 +377,7 @@ function PastWeeks({ project }: { project: Project }) {
 /** One thing that happened: who, what, and on which card, board and when. */
 function FeedRow({ item }: { item: FeedItem }) {
   const person = item.comment ? item.comment.author : (item.activity?.[0]?.actor ?? null);
+  const via = item.comment ? item.comment.via : (item.activity?.[0]?.via ?? null);
   return (
     <Box component="li" sx={{ display: "flex", gap: 1.5 }}>
       {/* The name is written next to it, so the photo needs no description. */}
@@ -384,7 +385,7 @@ function FeedRow({ item }: { item: FeedItem }) {
       <Box sx={{ minWidth: 0, flexGrow: 1 }}>
         <Typography variant="body2" sx={{ overflowWrap: "anywhere" }}>
           <Box component="span" sx={{ fontWeight: 600 }}>
-            {personName(person)}
+            {nameWithVia(personName(person), via)}
           </Box>{" "}
           {item.comment ? (
             <>

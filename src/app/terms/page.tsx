@@ -10,7 +10,7 @@ export const metadata: Metadata = { title: "Terms of Use · Maple Flow" };
 export const dynamic = "force-dynamic";
 
 /** Bump when the text changes in substance (shown under the title). */
-const UPDATED = "November 29, 2026";
+const UPDATED = "December 13, 2026";
 
 const P = ({ children }: { children: React.ReactNode }) => (
   <Typography sx={{ mb: 1.5 }}>{children}</Typography>
@@ -43,6 +43,11 @@ export default function TermsPage() {
         </Item>
         <Item>
           One person per account. Don&apos;t share your sign-in with others; invite them instead.
+        </Item>
+        <Item>
+          Keep API tokens secret, like a password. Anything done with a token you create counts as
+          done by you, including by tools you connect with it, such as Claude Code. Delete a token
+          if it may have leaked.
         </Item>
       </List>
 

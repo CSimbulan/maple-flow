@@ -13,6 +13,7 @@ import {
   type ListDoc,
   type OrganizationDoc,
   type ProjectDoc,
+  type TokenAccess,
   type UserDoc,
 } from "../db/models";
 import { catchUpWeeks } from "../db/weekly";
@@ -30,6 +31,13 @@ export type Context = {
    * their viewers are told to refetch (see live.ts); queries fill it too, but nothing reads it.
    */
   changedBoards: Set<string>;
+  /**
+   * For requests made with an API token: what the token can reach (see token-scope.ts). Null
+   * for the app's own requests, which can reach everything the user can open.
+   */
+  access: TokenAccess | null;
+  /** Set when an API token labels its changes: its name, stored on activity and comments. */
+  via: string | null;
 };
 
 const ids = (keys: readonly string[]) => keys.map((k) => new Types.ObjectId(k));
@@ -137,7 +145,11 @@ export function createLoaders() {
 
 export function createContext(
   userId: string | null,
-  { origin = null }: { origin?: string | null } = {},
+  {
+    origin = null,
+    access = null,
+    via = null,
+  }: { origin?: string | null; access?: TokenAccess | null; via?: string | null } = {},
 ): Context {
-  return { userId, loaders: createLoaders(), origin, changedBoards: new Set() };
+  return { userId, loaders: createLoaders(), origin, changedBoards: new Set(), access, via };
 }

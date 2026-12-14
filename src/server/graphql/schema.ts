@@ -47,6 +47,7 @@ import {
   requireProject,
   requireUserId,
 } from "./permissions";
+import { enforceTokenScope } from "./token-scope";
 import { defineTypes } from "./types";
 
 const title = z.string().trim().min(1, "Title can't be empty").max(200);
@@ -1091,7 +1092,8 @@ export function buildSchema() {
     }),
   });
 
-  return lexicographicSortSchema(builder.toSchema());
+  // Scoped API tokens only see their project or board, however a query reaches it.
+  return enforceTokenScope(lexicographicSortSchema(builder.toSchema()));
 }
 
 export const schema = buildSchema();

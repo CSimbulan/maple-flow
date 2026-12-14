@@ -158,6 +158,11 @@ type CardActivity {
 
   """New value, like `from`; also the list for CREATED and RESTORED."""
   to: String
+
+  """
+  The API token it was made with, when that token labels its changes (shown as "Ann via Claude Code"); null otherwise.
+  """
+  via: String
 }
 
 """How sortList orders a list's cards."""
@@ -183,6 +188,11 @@ type Comment {
   editedAt: String
   id: ID!
   text: String!
+
+  """
+  The API token it was made with, when that token labels its changes (shown as "Ann via Claude Code"); null otherwise.
+  """
+  via: String
 
   """Whether the viewer wrote it, and so can edit and delete it."""
   viewerIsAuthor: Boolean!

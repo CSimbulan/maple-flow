@@ -16,7 +16,7 @@ import { blue, green } from "@mui/material/colors";
 import { useEffect, useState, type KeyboardEvent } from "react";
 import type { ActivityFieldsFragment, CommentFieldsFragment } from "@/gql/graphql";
 import { readFeedPrefs, writeFeedPrefs, type FeedPrefs } from "../feed-prefs";
-import { activityGroupText, groupActivity } from "../activity-text";
+import { activityGroupText, groupActivity, nameWithVia } from "../activity-text";
 import { blueContainedSx, blueOutlinedSx } from "../buttons";
 import { errorMessage, useNotify } from "../notify";
 import {
@@ -271,7 +271,7 @@ function CommentItem({ comment }: { comment: CommentFieldsFragment }) {
       <Box sx={{ flexGrow: 1, minWidth: 0 }}>
         <Stack direction="row" sx={{ alignItems: "baseline", columnGap: 1, flexWrap: "wrap" }}>
           <Typography variant="body2" sx={{ fontWeight: 600 }}>
-            {personName(comment.author)}
+            {nameWithVia(personName(comment.author), comment.via)}
           </Typography>
           <Timestamp iso={comment.createdAt} edited={comment.editedAt} />
         </Stack>
@@ -392,7 +392,7 @@ function ActivityItem({ group }: { group: ActivityFieldsFragment[] }) {
       <Box sx={{ minWidth: 0, flexGrow: 1, px: 1.5, py: 1, bgcolor: ACTIVITY_BG, borderRadius: 1 }}>
         <Typography variant="body2">
           <Box component="span" sx={{ fontWeight: 600 }}>
-            {refresh ? "Weekly Refresh" : personName(activity.actor)}
+            {refresh ? "Weekly Refresh" : nameWithVia(personName(activity.actor), activity.via)}
           </Box>{" "}
           {activityGroupText(group).map((part, i) => (
             <ActivityPart key={i} part={part} />

@@ -955,6 +955,7 @@ export const CommentFields = graphql(`
     text
     createdAt
     editedAt
+    via
     viewerIsAuthor
     author {
       ...UserFields
@@ -967,6 +968,7 @@ export const ActivityFields = graphql(`
     id
     kind
     createdAt
+    via
     from
     to
     addedTags {

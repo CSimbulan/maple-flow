@@ -9,6 +9,7 @@ import {
 } from "../db/models";
 import type { Context } from "./context";
 import { forbidden, notFound, objectId, unauthenticated } from "./errors";
+import { boardInScope, projectInScope } from "./token-scope";
 
 /*
  * Access rules
@@ -17,6 +18,7 @@ import { forbidden, notFound, objectId, unauthenticated } from "./errors";
  * - The org owner manages the org: rename, delete, remove members, delete projects.
  * - A board's creator and the org owner can delete the board and remove its guests.
  * Anything the caller can't open is reported as "not found", so ids don't leak.
+ * Requests with an API token are also limited to the token's project or board (token-scope.ts).
  */
 
 export function requireUserId(ctx: Context): string {
@@ -64,7 +66,9 @@ export async function requireBoardAccess(ctx: Context, boardId: string): Promise
   const userId = requireUserId(ctx);
   objectId(boardId, "Board");
   const board = await ctx.loaders.boardById.load(boardId);
-  if (!board || !(await canOpenBoard(ctx, board, userId))) throw notFound("Board");
+  if (!board || !boardInScope(ctx, board) || !(await canOpenBoard(ctx, board, userId))) {
+    throw notFound("Board");
+  }
   ctx.changedBoards.add(board._id.toString());
   return board;
 }
@@ -103,7 +107,7 @@ export async function requireProject(
   requireUserId(ctx);
   objectId(projectId, "Project");
   const project = await ctx.loaders.projectById.load(projectId);
-  if (!project) throw notFound("Project");
+  if (!project || !projectInScope(ctx, project._id)) throw notFound("Project");
   const org = await requireOrgMember(ctx, project.orgId.toString()).catch(() => {
     throw notFound("Project");
   });

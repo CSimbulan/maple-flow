@@ -2,19 +2,22 @@ import Alert from "@mui/material/Alert";
 import Paper from "@mui/material/Paper";
 import Typography from "@mui/material/Typography";
 import type { Metadata } from "next";
+import { headers } from "next/headers";
 import Link from "next/link";
 import type { ReactNode } from "react";
+import { ApiTokens } from "@/client/components/ApiTokens";
 import { AppShell } from "@/client/components/AppShell";
 import { NameForm, SavePasswordForm } from "@/client/components/AuthForms";
 import { AvatarSetting } from "@/client/components/AvatarPicker";
 import { PageContainer } from "@/client/components/OrgPages";
 import { activeSignInMethods, avatarOptions } from "@/server/auth/accounts";
+import { listApiTokens, tokenTargets } from "@/server/auth/api-tokens";
 import { SignInMethods } from "@/client/components/SignInMethods";
 import { oauthProviders } from "@/server/auth/config";
 import { requireUser } from "@/server/auth/session";
 import { connectDb } from "@/server/db/connect";
 import { UserModel, isEmailVerified, type UserDoc } from "@/server/db/models";
-import { contactEmail } from "@/server/env";
+import { configuredSiteUrl, contactEmail } from "@/server/env";
 
 export const metadata: Metadata = { title: "Account · Maple Flow" };
 
@@ -29,7 +32,17 @@ function Section({ title, children }: { title: string; children: ReactNode }) {
   );
 }
 
-/** /account: your name, how you sign in, and your password. */
+/** This site's address, for the API Tokens setup command: the configured one, else this request's. */
+async function siteUrl(): Promise<string> {
+  const configured = configuredSiteUrl();
+  if (configured) return configured;
+  const h = await headers();
+  const host = h.get("x-forwarded-host") ?? h.get("host") ?? "localhost:3000";
+  const proto = h.get("x-forwarded-proto") ?? (host.startsWith("localhost") ? "http" : "https");
+  return `${proto}://${host}`;
+}
+
+/** /account: your name, how you sign in, your password and your API tokens. */
 export default async function AccountPage({
   searchParams,
 }: {
@@ -45,6 +58,11 @@ export default async function AccountPage({
   const methods = new Set(user.signInMethods ?? []);
   const hasPassword = !!user.passwordHash;
   const verified = isEmailVerified(user);
+  const [tokens, targets, site] = await Promise.all([
+    listApiTokens(sessionUser.id),
+    tokenTargets(sessionUser.id),
+    siteUrl(),
+  ]);
 
   return (
     <AppShell user={sessionUser}>
@@ -122,6 +140,20 @@ export default async function AccountPage({
               <SavePasswordForm hasPassword={hasPassword} />
             </>
           )}
+        </Section>
+
+        <Section title="API Tokens">
+          <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
+            Let Claude Code, other AI agents and your own scripts work on your boards. A token acts
+            as you, only on the boards you choose.
+          </Typography>
+          <ApiTokens
+            tokens={tokens}
+            targets={targets}
+            mcpUrl={`${site}/api/mcp`}
+            graphqlUrl={`${site}/api/graphql`}
+            verified={verified}
+          />
         </Section>
 
         <Section title="Your Data">

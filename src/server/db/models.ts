@@ -98,6 +98,42 @@ export interface SignInFailureDoc {
   expiresAt: Date;
 }
 
+/**
+ * What an API token can reach: every board its user can open, one project's boards, or one
+ * board (with every week of it, when it's a weekly board).
+ */
+export type TokenAccess =
+  | { kind: "all" }
+  | { kind: "project"; projectId: Types.ObjectId }
+  | { kind: "board"; boardId: Types.ObjectId; seriesId?: Types.ObjectId | null };
+
+export const TOKEN_ACCESS_KINDS = ["all", "project", "board"] as const;
+
+/**
+ * A personal API token: lets agents and scripts use the MCP server and the GraphQL API as its
+ * user, within `access` (see auth/api-tokens.ts). Only the token's SHA-256 is stored.
+ */
+export interface ApiTokenDoc extends Timestamps {
+  _id: Types.ObjectId;
+  userId: Types.ObjectId;
+  /** What it's for, chosen by its user ("Claude Code on my laptop"). */
+  name: string;
+  tokenHash: string;
+  /** The token's first characters, so its user can tell tokens apart. */
+  prefix: string;
+  access: TokenAccess;
+  /** Whether activity and comments made with it read "Name via <token name>". */
+  labelChanges: boolean;
+  /** Last time it was used (updated at most once a minute); null if never. */
+  lastUsedAt: Date | null;
+}
+
+/** Set on activity and comments made with a token that labels its changes: the token's name. */
+type Via = {
+  /** "Claude Code" in "Chris via Claude Code". Missing for changes made in the app. */
+  via?: string | null;
+};
+
 /** How many times one key (e.g. "signup:<ip>") was used in its window (see hitLimit). */
 export interface RateLimitDoc {
   _id: Types.ObjectId;
@@ -221,7 +257,7 @@ export interface CardDoc extends Timestamps {
   archived: boolean;
 }
 
-export interface CommentDoc extends Timestamps {
+export interface CommentDoc extends Timestamps, Via {
   _id: Types.ObjectId;
   cardId: Types.ObjectId;
   /** The card's board, so deleting a board (or its project) can delete its comments. */
@@ -251,7 +287,7 @@ export type ActivityKind = (typeof ACTIVITY_KINDS)[number];
  * Something someone did to a card. Names (lists, tags, titles) are copied in when it happens,
  * so the entry still reads right after they're renamed or deleted.
  */
-export interface ActivityDoc {
+export interface ActivityDoc extends Via {
   _id: Types.ObjectId;
   cardId: Types.ObjectId;
   boardId: Types.ObjectId;
@@ -339,6 +375,30 @@ const rateLimitSchema = new Schema<RateLimitDoc>({
   // Removed by the TTL monitor about a minute after this; hitLimit also ignores it after.
   expiresAt: { type: Date, required: true, index: { expires: 0 } },
 });
+
+const apiTokenSchema = new Schema<ApiTokenDoc>(
+  {
+    userId: { type: ObjectId, ref: "User", required: true, index: true },
+    name: { type: String, required: true, trim: true },
+    tokenHash: { type: String, required: true, unique: true },
+    prefix: { type: String, required: true },
+    access: {
+      type: new Schema(
+        {
+          kind: { type: String, enum: TOKEN_ACCESS_KINDS, required: true },
+          projectId: { type: ObjectId, ref: "Project" },
+          boardId: { type: ObjectId, ref: "Board" },
+          seriesId: { type: ObjectId, ref: "Board" },
+        },
+        { _id: false },
+      ),
+      required: true,
+    },
+    labelChanges: { type: Boolean, default: false },
+    lastUsedAt: { type: Date, default: null },
+  },
+  { timestamps: true },
+);
 
 const organizationSchema = new Schema<OrganizationDoc>(
   {
@@ -447,6 +507,7 @@ const commentSchema = new Schema<CommentDoc>(
     authorId: { type: ObjectId, ref: "User", required: true },
     text: { type: String, required: true },
     editedAt: { type: Date, default: null },
+    via: { type: String, default: undefined },
   },
   { timestamps: true },
 );
@@ -466,6 +527,7 @@ const activitySchema = new Schema<ActivityDoc>(
       type: [new Schema({ name: String, color: String }, { _id: false })],
       default: undefined,
     },
+    via: { type: String, default: undefined },
   },
   { timestamps: { createdAt: true, updatedAt: false } },
 );
@@ -485,6 +547,7 @@ export const UserModel = model("User", userSchema);
 export const EmailTokenModel = model("EmailToken", emailTokenSchema);
 export const SignInFailureModel = model("SignInFailure", signInFailureSchema);
 export const RateLimitModel = model("RateLimit", rateLimitSchema);
+export const ApiTokenModel = model("ApiToken", apiTokenSchema);
 export const OrganizationModel = model("Organization", organizationSchema);
 export const ProjectModel = model("Project", projectSchema);
 export const BoardModel = model("Board", boardSchema);

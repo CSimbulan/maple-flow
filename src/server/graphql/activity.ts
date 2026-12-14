@@ -17,8 +17,17 @@ export async function logActivity(
   const actorId = requireUserId(ctx);
   // One shared time, so the feed can show changes made in the same save as one entry.
   const createdAt = new Date();
+  // Made with an API token that labels its changes: "Chris via Claude Code".
+  const via = ctx.via ? { via: ctx.via } : {};
   await ActivityModel.insertMany(
-    entries.map((e) => ({ ...e, cardId: card._id, boardId: card.boardId, actorId, createdAt })),
+    entries.map((e) => ({
+      ...e,
+      cardId: card._id,
+      boardId: card.boardId,
+      actorId,
+      createdAt,
+      ...via,
+    })),
   );
 }
 

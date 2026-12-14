@@ -59,6 +59,14 @@ export default function PrivacyPage() {
         connection drops, and doesn&apos;t store it after that.
       </P>
       <P>
+        <strong>API tokens.</strong> If you create an API token on your Account page, to let Claude
+        Code or another tool work on your boards, we store its name, which boards it can reach,
+        whether its changes are labelled and when it was last used, plus a scrambled copy of the
+        token (a SHA-256 hash), never the token itself. Changes made with a token are made as you.
+        If you turn on its label, the activity and comments it adds also store the token&apos;s
+        name, so they read &ldquo;you via Claude Code&rdquo;.
+      </P>
+      <P>
         <strong>Security records.</strong> To keep accounts safe we briefly keep:
       </P>
       <List>
@@ -67,6 +75,7 @@ export default function PrivacyPage() {
           it&apos;s used or expires (24 hours at most);
         </Item>
         <Item>a count of wrong passwords entered for an email address, for 15 minutes;</Item>
+        <Item>a count of requests made with each API token, for one minute;</Item>
         <Item>
           a count of sign-ups and password-reset requests from each network (IP) address, for one
           hour, to stop automated abuse.
@@ -123,6 +132,11 @@ export default function PrivacyPage() {
         it open.
       </P>
       <P>
+        <strong>Tools you connect.</strong> If you give an API token to a tool such as Claude Code,
+        that tool can read and change the boards the token reaches, as you, and its provider handles
+        what it reads under its own terms. Delete the token on your Account page to stop it.
+      </P>
+      <P>
         <strong>Companies that run parts of the service for us.</strong> They handle information
         only to provide their service to Maple Flow:
       </P>
@@ -169,9 +183,10 @@ export default function PrivacyPage() {
       <LegalHeading>Security</LegalHeading>
       <P>
         Connections to Maple Flow are encrypted (HTTPS), passwords are stored only as scrypt hashes,
-        emailed links are single-use and expire, and repeated wrong passwords are slowed down. No
-        system is perfectly secure; if we learn of a breach that puts you at real risk, we&apos;ll
-        tell you and the Privacy Commissioner as the law requires.
+        emailed links are single-use and expire, API tokens are stored only as hashes and can be
+        deleted at any time, and repeated wrong passwords are slowed down. No system is perfectly
+        secure; if we learn of a breach that puts you at real risk, we&apos;ll tell you and the
+        Privacy Commissioner as the law requires.
       </P>
 
       <LegalHeading>Children</LegalHeading>

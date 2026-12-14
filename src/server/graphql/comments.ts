@@ -15,6 +15,10 @@ import { requireCard, requireUserId } from "./permissions";
 import { sameTagName } from "../../lib/tags";
 import { tagsOf } from "./tags";
 
+const VIA_DESCRIPTION =
+  "The API token it was made with, when that token labels its changes (shown as " +
+  '"Ann via Claude Code"); null otherwise.';
+
 const commentText = z.string().trim().min(1, "Comment can't be empty").max(5_000);
 
 async function user(ctx: Context, id: { toString(): string }): Promise<UserDoc | null> {
@@ -73,6 +77,11 @@ export function defineCommentSchema({
         description: "When the text was last edited; null if never.",
         resolve: (c) => c.editedAt?.toISOString() ?? null,
       }),
+      via: t.string({
+        nullable: true,
+        description: VIA_DESCRIPTION,
+        resolve: (c) => c.via ?? null,
+      }),
       viewerIsAuthor: t.boolean({
         description: "Whether the viewer wrote it, and so can edit and delete it.",
         resolve: (c, _args, ctx) => c.authorId.toString() === ctx.userId,
@@ -92,6 +101,11 @@ export function defineCommentSchema({
         resolve: (a, _args, ctx) => (a.actorId ? user(ctx, a.actorId) : null),
       }),
       createdAt: t.string({ resolve: (a) => a.createdAt.toISOString() }),
+      via: t.string({
+        nullable: true,
+        description: VIA_DESCRIPTION,
+        resolve: (a) => a.via ?? null,
+      }),
       from: t.exposeString("from", {
         nullable: true,
         description:
@@ -173,6 +187,7 @@ export function defineCommentSchema({
           boardId: card.boardId,
           authorId: requireUserId(ctx),
           text,
+          ...(ctx.via ? { via: ctx.via } : {}),
         });
         return card;
       },

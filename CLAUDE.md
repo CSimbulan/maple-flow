@@ -156,6 +156,40 @@ Routes live under `/w/[orgId]/…`; `next.config.ts` redirects old `/o/…` link
 - Anything the caller can't open is reported as `NOT_FOUND`, never `FORBIDDEN`, so ids don't
   leak. Removing someone also unassigns them from cards they can no longer open.
 
+### API tokens and MCP (`src/server/auth/api-tokens.ts`, `graphql/token-*.ts`, `src/server/mcp/`)
+
+- Personal API tokens (`mf_` + 32 random bytes) let Claude Code and scripts act as their owner.
+  They're created, relabelled and deleted on the Account page (`ApiTokens.tsx`) through server
+  actions (`src/app/token-actions.ts`), never through GraphQL, so a token can't make tokens.
+  Only the SHA-256 is stored (`ApiTokenModel`); confirmed emails only; 25 per user; 120
+  requests a minute per token (`hitLimit`); `lastUsedAt` is written at most once a minute.
+- `tokenCallerFor(request)` reads `Authorization: Bearer`: no header → the session as before; a
+  bad token → 401 (no cookie fallback); over the limit → 429. `/api/graphql` hands the caller
+  to Yoga as server context (`caller`), `/api/mcp` as MCP `authInfo.extra`.
+- Each token reaches All My Boards, One Project or One Board (`access`, also on `Context`; null
+  for browser sessions). Scope is enforced twice: `requireBoardAccess` / `requireProject`
+  (`boardInScope` / `projectInScope` in `token-scope.ts`), and `enforceTokenScope(schema)`,
+  which wraps every field returning a Workspace, Project, Board, List or Card so following
+  links (card → board → project → workspace) can't leave the scope (lists filtered, nullable
+  fields null, required ones `NOT_FOUND`). Scoped tokens never see a Workspace, board tokens
+  never a Project. A board token follows its weekly series (`seriesId`). `canOpenBoard` stays
+  scope-free because it also checks other people (assignees).
+- `token-rules.ts` classifies every root field: `TOKEN_MUTATIONS` (allowed),
+  `APP_ONLY_MUTATIONS` (workspace and project admin, members, sharing, favorites, settings:
+  `FORBIDDEN`), `SCOPED_TOKEN_QUERIES` and `ACCOUNT_QUERIES` (account-wide reads, all-boards
+  tokens only). `tokenRulesPlugin` and the MCP executor apply it. **Add every new Query or
+  Mutation field to one of these lists**; `test/api-tokens.test.ts` fails until it's there.
+- A token with Label Changes on sets `ctx.via` to its name; `logActivity` and `addComment`
+  store it and the client shows "Name via Token" (`nameWithVia`).
+- The MCP server (`@modelcontextprotocol/server` v2, stateless `createMcpHandler`) has
+  `server.ts` (instructions and the `work_board` / `capture_ideas` prompts), `tools.ts` (the
+  tools), `resolve.ts` (boards, lists, tags and people by id or name: case-insensitive, then
+  letters and digits only, so "todo" finds "To Do"; errors list the choices) and `execute.ts`
+  (runs GraphQL in-process as the caller with the token rules, then publishes live updates with
+  origin null). New tools should call existing GraphQL operations, not models, so permissions,
+  validation, activity and live updates come along; mark them `readOnlyHint` /
+  `destructiveHint`, return compact JSON and throw `ToolError` for messages the agent reads.
+
 ### Workspace bootstrap and migration
 
 Sign-in lands on `/`, which redirects through `startPath(userId, cookie)` in
@@ -341,6 +375,9 @@ The owner's choices; follow them in new UI and ask before departing from them.
   binary.
 - `e2e/board.spec.ts` signs in with the dev login, opens the General project, creates a board and
   drags cards. Label lookups need `{ exact: true }` (e.g. "List Doing" vs "Drag list Doing").
+- `test/api-tokens.test.ts` covers tokens, scope, token rules and "via"; `test/mcp.test.ts`
+  drives the MCP handler with a real MCP client; `e2e/api-tokens.spec.ts` creates a token on the
+  Account page, changes the open board through `/api/mcp` and deletes the token.
 
 ## Deployment
 
@@ -363,7 +400,8 @@ The owner's choices; follow them in new UI and ask before departing from them.
 
 - `/privacy` and `/terms` (`LegalPage` layout, readable signed out, `CONTACT_EMAIL` via
   `contactEmail()`, Canada/PIPEDA) describe what the app really stores: user fields, content and
-  activity, emailed-link hashes, wrong-password and per-IP counters, the session/`mf-org`/
+  activity, emailed-link hashes, API tokens (hash, reach, last use, "via" label),
+  wrong-password, per-IP and per-token counters, the session/`mf-org`/
   `mf-link` cookies, localStorage display prefs, live updates and Show Viewers, and Vercel,
   Atlas, Brevo, Ably, Google, GitHub as processors. Update them (and `UPDATED`) when any of that changes. Every `AuthCard` links them;
   Create Account says signing up agrees to them; the Account page has a "Your Data" section.
